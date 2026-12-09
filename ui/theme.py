@@ -151,15 +151,15 @@ QScrollArea, QScrollArea > QWidget > QWidget {{
     border: none;
 }}
 QFrame#card {{
-    background: {c['card']};
-    border: 1px solid {c['border']};
+    background: transparent;
+    border: none;
     border-radius: 12px;
 }}
 QFrame#card:hover {{
-    background: {c['card_hover']};
+    background: {c['card']};
 }}
 QFrame#card:focus {{
-    border: 1px solid {c['focus']};
+    background: {c['card_hover']};
 }}
 QFrame#card QLabel {{
     background: transparent;

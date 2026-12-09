@@ -377,7 +377,7 @@ class _RankWorker(QThread):
                 rank = self._manager.get_rank(account_id)
             except Exception:
                 rank = None
-            if rank is not None:
+            if rank is not None and rank.tier > 0:
                 self.loaded.emit(account_id, rank.label())
 
 
@@ -440,10 +440,6 @@ class _AccountCard(QFrame):
         name = QLabel(view.meta.label)
         name.setTextFormat(Qt.TextFormat.PlainText)
         name.setObjectName("name")
-        self._rank = QLabel("")
-        self._rank.setObjectName("rank")
-        self._rank.setTextFormat(Qt.TextFormat.PlainText)
-        self._rank.setVisible(False)
         more = QToolButton()
         more.setObjectName("more")
         more.setText("⋯")
@@ -457,10 +453,14 @@ class _AccountCard(QFrame):
         menu.addAction("Remove…", on_remove)
         more.setMenu(menu)
         top.addWidget(name, 1)
-        top.addWidget(self._rank)
-        top.addSpacing(6)
         top.addWidget(more)
         layout.addLayout(top)
+
+        self._rank = QLabel("")
+        self._rank.setObjectName("rank")
+        self._rank.setTextFormat(Qt.TextFormat.PlainText)
+        self._rank.setVisible(False)
+        layout.addWidget(self._rank)
 
         middle = QHBoxLayout()
         middle.setContentsMargins(0, 0, 6, 0)

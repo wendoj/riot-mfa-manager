@@ -62,7 +62,6 @@ def build_default_registry() -> AdapterRegistry:
 
 CAPABILITY_METHODS: dict[Capability, Iterable[str]] = {
     Capability.CAPTURE_SECRET: ("login_and_capture_secret",),
-    Capability.PUSH: ("register_push", "poll_push", "respond_push"),
     Capability.QR: ("qr_sign_in",),
 }
 

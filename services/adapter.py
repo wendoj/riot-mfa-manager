@@ -17,7 +17,6 @@ from core.totp import TotpParams
 
 class Capability(Enum):
     CAPTURE_SECRET = "capture_secret"
-    PUSH = "push"
     QR = "qr"
 
 
@@ -31,19 +30,6 @@ class CaptureResult:
     issuer: str = ""
 
 
-@dataclass
-class PushRegistration:
-    adapter_name: str
-    data: dict[str, Any]
-
-
-@dataclass
-class PushEvent:
-    adapter_name: str
-    event_id: str
-    detail: dict[str, Any]
-
-
 @runtime_checkable
 class ServiceAdapter(Protocol):
     """A pluggable service adapter.
@@ -51,7 +37,6 @@ class ServiceAdapter(Protocol):
     `name` and `capabilities` are required. The methods matching each declared
     capability must exist (checked by the contract tests):
       - CAPTURE_SECRET -> login_and_capture_secret
-      - PUSH           -> register_push, poll_push, respond_push
       - QR             -> qr_sign_in
     """
 

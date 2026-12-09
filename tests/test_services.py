@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import pytest
 
-from core.errors import CaptureError
-from services.adapter import Capability, CaptureResult
-from services.adapters.generic_totp import GenericTotpAdapter
+from core.errors import CaptureError, SessionExpiredError
+from core.models import SessionData
+from services.adapter import Capability
+from services.adapters.riot import RiotAdapter
+from services.optional_ops import ReAuthRequired
 from services.registry import (
     AdapterRegistry,
     build_default_registry,
@@ -15,11 +17,8 @@ from services.registry import (
 from services.runner import BrowserAdapterRunner
 
 
-def test_discover_finds_reference_adapters():
-    registry = build_default_registry()
-    names = registry.names()
-    assert "generic" in names
-    assert "example" in names
+def test_discover_finds_only_riot():
+    assert build_default_registry().names() == ["riot"]
 
 
 def test_all_registered_adapters_satisfy_contract():
@@ -32,16 +31,10 @@ def test_all_registered_adapters_satisfy_contract():
 def test_contract_flags_missing_methods():
     class Broken:
         name = "broken"
-        capabilities = {Capability.PUSH}
+        capabilities = {Capability.QR}
 
     problems = check_adapter_contract(Broken())
-    assert any("register_push" in p for p in problems)
-
-
-def test_with_capability():
-    registry = build_default_registry()
-    capture = registry.with_capability(Capability.CAPTURE_SECRET)
-    assert any(a.name == "generic" for a in capture)
+    assert any("qr_sign_in" in p for p in problems)
 
 
 def test_runner_unknown_adapter_raises_capture_error():
@@ -52,13 +45,13 @@ def test_runner_unknown_adapter_raises_capture_error():
 
 def test_runner_available_adapters():
     runner = BrowserAdapterRunner(build_default_registry())
-    assert "generic" in runner.available_adapters()
+    assert runner.available_adapters() == ["riot"]
 
 
 def test_runner_missing_browser_runtime_maps_to_capture_error(monkeypatch):
     """If the browser runtime is absent, the runner reports a CaptureError."""
     registry = AdapterRegistry()
-    registry.register(GenericTotpAdapter())
+    registry.register(RiotAdapter())
     runner = BrowserAdapterRunner(registry)
     from services import browser as browser_mod
 
@@ -67,40 +60,45 @@ def test_runner_missing_browser_runtime_maps_to_capture_error(monkeypatch):
 
     monkeypatch.setattr(browser_mod.BrowserController, "start", fake_start)
     with pytest.raises(CaptureError) as exc:
-        runner.run_capture("generic", lambda _m: None)
+        runner.run_capture("riot", lambda _m: None)
     assert "runtime" in str(exc.value).lower()
 
 
-class FakeCtx:
-    def __init__(self, responses):
-        self.captured_responses = responses
+class _QrAdapter:
+    name = "riot"
+    capabilities = {Capability.CAPTURE_SECRET, Capability.QR}
+
+    def __init__(self, error=None):
+        self._error = error
+
+    def login_and_capture_secret(self, ctx):  # pragma: no cover
+        raise NotImplementedError
+
+    def qr_sign_in(self, session, payload):
+        if self._error is not None:
+            raise self._error
+        session.blob["rotated"] = True
 
 
-def test_generic_parses_secret_from_enrolment():
-    adapter = GenericTotpAdapter()
-    ctx = FakeCtx(
-        [
-            {
-                "url": "http://localhost/mfa/enroll",
-                "status": 200,
-                "body": '{"secret": "JBSWY3DPEHPK3PXP", "algorithm": "SHA256", '
-                '"digits": 8, "period": 30, "issuer": "Mock", '
-                '"session_token": "abc"}',
-            }
-        ]
-    )
-    result = adapter._parse_captured(ctx)
-    assert isinstance(result, CaptureResult)
-    assert result.secret_b32 == "JBSWY3DPEHPK3PXP"
-    assert result.params.algorithm == "SHA256"
-    assert result.params.digits == 8
-    assert result.issuer == "Mock"
-    assert result.session is not None
-    assert result.session.blob == {"session_token": "abc"}
+def _runner(error=None):
+    registry = AdapterRegistry()
+    registry.register(_QrAdapter(error))
+    return BrowserAdapterRunner(registry)
 
 
-def test_generic_raises_when_no_secret():
-    adapter = GenericTotpAdapter()
-    ctx = FakeCtx([{"url": "http://localhost/mfa/enroll", "body": "{}"}])
-    with pytest.raises(CaptureError):
-        adapter._parse_captured(ctx)
+def test_runner_qr_returns_updated_session():
+    session = SessionData(adapter_name="riot", blob={})
+    assert _runner().qr_sign_in(session, "a:b").blob == {"rotated": True}
+
+
+@pytest.mark.parametrize(
+    "error, expected",
+    [
+        (ReAuthRequired("gone"), SessionExpiredError),
+        (CaptureError("bad code"), CaptureError),
+        (ConnectionError("offline"), CaptureError),
+    ],
+)
+def test_runner_qr_maps_errors(error, expected):
+    with pytest.raises(expected):
+        _runner(error).qr_sign_in(SessionData("riot", {}), "a:b")

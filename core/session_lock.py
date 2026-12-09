@@ -1,4 +1,4 @@
-"""In-session PIN unlock (R5.8).
+"""In-session PIN unlock.
 
 The encryption key is always derived from the master password. When the user
 enables a PIN, the live derived key is wrapped under a PIN-derived key and held
@@ -28,13 +28,7 @@ class SessionPin:
         """Wrap the current vault key under a key derived from the PIN."""
         if not pin:
             raise ValueError("PIN must not be empty.")
-        # PBKDF2 is adequate here: the wrapper never touches disk and is cleared
-        # on restart, and a PIN has low entropy regardless of KDF.
-        self._kdf = crypto.KdfDescriptor(
-            name="pbkdf2",
-            salt=os.urandom(crypto.SALT_LEN),
-            params={"iterations": 200_000, "hash": "sha256"},
-        )
+        self._kdf = _new_in_memory_pin_kdf()
         pin_key = crypto.derive_key(pin, self._kdf)
         self._wrapped = crypto.encrypt(pin_key, vault_key)
 
@@ -53,3 +47,14 @@ class SessionPin:
     def clear(self) -> None:
         self._kdf = None
         self._wrapped = None
+
+
+def _new_in_memory_pin_kdf() -> crypto.KdfDescriptor:
+    """KDF for the in-memory PIN wrapper: PBKDF2 is sufficient because the wrapper
+    never reaches disk and dies on restart, and a PIN has low entropy regardless.
+    """
+    return crypto.KdfDescriptor(
+        name="pbkdf2",
+        salt=os.urandom(crypto.SALT_LEN),
+        params={"iterations": 200_000, "hash": "sha256"},
+    )

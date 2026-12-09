@@ -21,8 +21,6 @@ class AccountManager:
         self._vault = vault
         self._runner = adapter_runner
 
-    # --- read ---
-
     def accounts(self) -> list[AccountView]:
         """Metadata plus the live code and remaining seconds for every account."""
         views: list[AccountView] = []
@@ -53,7 +51,7 @@ class AccountManager:
         raise KeyError(account_id)
 
     def search(self, query: str) -> list[AccountView]:
-        """Filter accounts by label or issuer, case-insensitively (R1.6)."""
+        """Filter accounts by label or issuer, case-insensitively."""
         needle = query.strip().lower()
         if not needle:
             return self.accounts()
@@ -62,8 +60,6 @@ class AccountManager:
             for v in self.accounts()
             if needle in v.meta.label.lower() or needle in v.meta.issuer.lower()
         ]
-
-    # --- add ---
 
     def add_manual(
         self,
@@ -77,7 +73,7 @@ class AccountManager:
         if not label or not label.strip():
             raise ValueError("Label must not be empty.")
         params = params or TotpParams()
-        normalised = totp_engine.normalise_base32(secret)  # validates (R3.2)
+        normalised = totp_engine.normalise_base32(secret)
         account_id = str(uuid.uuid4())
         meta = AccountMeta(
             id=account_id,
@@ -92,7 +88,7 @@ class AccountManager:
         return account_id
 
     def add_from_otpauth(self, uri: str) -> str:
-        """Add an account by parsing an otpauth:// URI (R3.4)."""
+        """Add an account by parsing an otpauth:// URI."""
         parsed = totp_engine.parse_otpauth_uri(uri)
         label = parsed.label or parsed.issuer or "Account"
         return self.add_manual(label, parsed.issuer, parsed.secret, parsed.params)
@@ -100,7 +96,7 @@ class AccountManager:
     def add_via_web_login(
         self, adapter_name: str, progress: Callable[[str], None] | None = None
     ) -> str:
-        """Run the adapter capture via the runner and store the secret (R4.4-R4.7).
+        """Run the adapter capture via the runner and store the secret.
 
         Raises CaptureError (from the runner) on failure, storing nothing.
         """
@@ -111,12 +107,9 @@ class AccountManager:
         normalised = totp_engine.normalise_base32(result.secret_b32)
         account_id = str(uuid.uuid4())
         capabilities = ["capture_secret"]
-        if result.session is not None:
-            # Session stored only when the adapter returned one (R4.7).
-            pass
         meta = AccountMeta(
             id=account_id,
-            label=adapter_name,  # UI overrides with a user-supplied label
+            label=adapter_name,
             issuer=result.issuer or adapter_name,
             algorithm=result.params.algorithm,
             digits=result.params.digits,
@@ -133,10 +126,8 @@ class AccountManager:
         meta = self._meta(account_id)
         self._vault.update_meta(account_id, label.strip() or meta.label, meta.issuer)
 
-    # --- edit / delete ---
-
     def edit_meta(self, account_id: str, label: str, issuer: str) -> None:
-        """Change label/issuer only; the stored secret is untouched (R1.3)."""
+        """Change label/issuer only; the stored secret is untouched."""
         if not label or not label.strip():
             raise ValueError("Label must not be empty.")
         self._vault.update_meta(account_id, label.strip(), (issuer or "").strip())

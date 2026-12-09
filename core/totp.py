@@ -1,8 +1,7 @@
 """TOTP engine (RFC 6238).
 
 Pure functions over an account's parameters. Holds no state and no secret
-beyond the call. Uses the host system clock and performs no time correction
-(R2.6).
+beyond the call. Uses the host system clock and performs no time correction.
 """
 
 from __future__ import annotations
@@ -28,7 +27,7 @@ class TotpParams:
 
     algorithm: str = "SHA1"  # "SHA1" | "SHA256"
     digits: int = 6  # 6..8
-    period: int = DEFAULT_PERIOD  # seconds
+    period: int = DEFAULT_PERIOD
 
     def __post_init__(self) -> None:
         algorithm = self.algorithm.upper()
@@ -36,7 +35,6 @@ class TotpParams:
             raise InvalidSecretError(
                 f"Unsupported algorithm; expected one of {', '.join(VALID_ALGORITHMS)}."
             )
-        # Normalise the stored algorithm to upper case.
         object.__setattr__(self, "algorithm", algorithm)
         if not (MIN_DIGITS <= self.digits <= MAX_DIGITS):
             raise InvalidSecretError(
@@ -65,7 +63,7 @@ def _pyotp_digest(algorithm: str):
 def normalise_base32(raw: str) -> str:
     """Strip spaces and padding, upper-case, and validate as Base32.
 
-    Raises InvalidSecretError on non-Base32 input (R3.2).
+    Raises InvalidSecretError on non-Base32 input.
     """
     if raw is None:
         raise InvalidSecretError("Secret must not be empty.")
@@ -73,15 +71,13 @@ def normalise_base32(raw: str) -> str:
     compact = compact.rstrip("=")
     if not compact:
         raise InvalidSecretError("Secret must not be empty.")
-    # Base32 alphabet is A-Z and 2-7.
     allowed = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")
     if any(ch not in allowed for ch in compact):
         raise InvalidSecretError("Secret is not valid Base32.")
-    # Validate decodability with correct padding.
     padded = compact + "=" * (-len(compact) % 8)
     try:
         base64.b32decode(padded, casefold=False)
-    except (ValueError, Exception) as exc:  # noqa: BLE001 - normalise all to InvalidSecret
+    except ValueError as exc:
         raise InvalidSecretError("Secret is not valid Base32.") from exc
     return compact
 
@@ -104,14 +100,13 @@ def seconds_remaining(params: TotpParams, at: float | None = None) -> float:
     timestamp = time.time() if at is None else at
     elapsed = timestamp % params.period
     remaining = params.period - elapsed
-    # When exactly on a boundary, a full period remains.
     if remaining <= 0:
         remaining = float(params.period)
     return remaining
 
 
 def parse_otpauth_uri(uri: str) -> ParsedOtpauth:
-    """Parse an otpauth://totp/ URI into label, issuer, secret, and params (R3.4)."""
+    """Parse an otpauth://totp/ URI into label, issuer, secret, and params."""
     if not uri or not isinstance(uri, str):
         raise InvalidSecretError("Not an otpauth:// URI.")
     parts = urlsplit(uri)
@@ -131,7 +126,6 @@ def parse_otpauth_uri(uri: str) -> ParsedOtpauth:
         raise InvalidSecretError("otpauth:// URI is missing the secret parameter.")
     secret = normalise_base32(secret_raw)
 
-    # Label path is "/Issuer:Account" or "/Account"; leading slash already stripped by path.
     label_path = unquote(parts.path.lstrip("/"))
     issuer_from_label = ""
     label = label_path

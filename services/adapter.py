@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from core.models import SessionData
 from core.totp import TotpParams
@@ -61,8 +61,7 @@ class ServiceAdapter(Protocol):
     def login_and_capture_secret(self, ctx: "BrowserContext") -> CaptureResult: ...
 
 
-# Imported lazily to avoid a hard browser dependency at import time.
-if False:  # pragma: no cover - typing only
-    from .browser import BrowserContext  # noqa: F401
+if TYPE_CHECKING:
+    from .browser import BrowserContext
 else:
-    BrowserContext = Any  # type: ignore
+    BrowserContext = Any

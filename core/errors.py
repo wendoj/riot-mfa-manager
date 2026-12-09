@@ -40,3 +40,7 @@ class CaptureError(CoreError):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
+
+
+class SessionExpiredError(CoreError):
+    """The stored sign-in session is gone or expired; the user must re-add."""

@@ -11,9 +11,13 @@ from typing import Callable
 
 from . import totp as totp_engine
 from .adapter_runner import AdapterRunner
+from .errors import SessionExpiredError
 from .models import Account, AccountMeta, AccountView, CodeView
 from .totp import TotpParams
 from .vault import Vault
+
+RIOT_ADAPTER = "riot"
+DEFAULT_LABEL = "Riot account"
 
 
 class AccountManager:
@@ -94,7 +98,10 @@ class AccountManager:
         return self.add_manual(label, parsed.issuer, parsed.secret, parsed.params)
 
     def add_via_web_login(
-        self, adapter_name: str, progress: Callable[[str], None] | None = None
+        self,
+        adapter_name: str = RIOT_ADAPTER,
+        progress: Callable[[str], None] | None = None,
+        label: str = "",
     ) -> str:
         """Run the adapter capture via the runner and store the secret.
 
@@ -109,7 +116,7 @@ class AccountManager:
         capabilities = ["capture_secret"]
         meta = AccountMeta(
             id=account_id,
-            label=adapter_name,
+            label=label.strip() or DEFAULT_LABEL,
             issuer=result.issuer or adapter_name,
             algorithm=result.params.algorithm,
             digits=result.params.digits,
@@ -121,10 +128,32 @@ class AccountManager:
         )
         return account_id
 
-    def set_label(self, account_id: str, label: str) -> None:
-        """Set a web-login account's label after capture."""
+    def rename(self, account_id: str, label: str) -> None:
+        """Change an account's label, keeping its issuer."""
+        if not label or not label.strip():
+            raise ValueError("Name must not be empty.")
         meta = self._meta(account_id)
-        self._vault.update_meta(account_id, label.strip() or meta.label, meta.issuer)
+        self._vault.update_meta(account_id, label.strip(), meta.issuer)
+
+    def supports_qr(self, account_id: str) -> bool:
+        """True when the account has a stored session that QR sign-in can use."""
+        return self._runner is not None and self._vault.get_session(account_id) is not None
+
+    def approve_qr(self, account_id: str, payload: str) -> None:
+        """Approve a pending QR sign-in for this account.
+
+        The adapter may rotate the session cookies, so the updated session is
+        written back. Raises SessionExpiredError if the account must be re-added.
+        """
+        if self._runner is None:
+            raise RuntimeError("No adapter runner configured.")
+        session = self._vault.get_session(account_id)
+        if session is None:
+            raise SessionExpiredError("This account has no saved Riot session.")
+        updated = self._runner.qr_sign_in(session, payload)
+        meta = self._meta(account_id)
+        secret = self._vault.get_secret(account_id)
+        self._vault.put_account(Account(meta=meta, secret_b32=secret, session=updated))
 
     def edit_meta(self, account_id: str, label: str, issuer: str) -> None:
         """Change label/issuer only; the stored secret is untouched."""

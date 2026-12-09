@@ -35,3 +35,11 @@ class AdapterRunner(Protocol):
     ) -> RunnerResult: ...
 
     def available_adapters(self) -> list[str]: ...
+
+    def qr_sign_in(self, session: SessionData, payload: str) -> SessionData:
+        """Approve a pending QR login and return the (possibly rotated) session.
+
+        Raises SessionExpiredError when the session is no longer valid and
+        CaptureError for any other user-actionable failure.
+        """
+        ...

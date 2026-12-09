@@ -9,7 +9,8 @@ from __future__ import annotations
 from typing import Callable
 
 from core.adapter_runner import RunnerResult
-from core.errors import CaptureError
+from core.errors import CaptureError, SessionExpiredError
+from core.models import SessionData
 
 from .adapter import Capability
 from .browser import BrowserController, BrowserRuntimeMissing
@@ -42,10 +43,11 @@ class BrowserAdapterRunner:
                 f"Adapter {adapter_name!r} cannot capture a secret."
             )
 
-        progress(f"Launching browser for {adapter_name}…")
+        progress("Opening the sign-in window…")
         try:
             with BrowserController(headless=self._headless) as controller:
                 ctx = controller.new_context()
+                progress("Sign in to Riot in the browser window that just opened.")
                 result = adapter.login_and_capture_secret(ctx)
         except BrowserRuntimeMissing as exc:
             raise CaptureError(str(exc)) from exc
@@ -65,3 +67,21 @@ class BrowserAdapterRunner:
             session=result.session,
             issuer=result.issuer,
         )
+
+    def qr_sign_in(self, session: SessionData, payload: str) -> SessionData:
+        from .optional_ops import OptionalOps, ReAuthRequired
+
+        try:
+            OptionalOps(self._registry).qr_sign_in(session.adapter_name, session, payload)
+        except KeyError as exc:
+            raise CaptureError("QR sign-in is not available for this account.") from exc
+        except ReAuthRequired as exc:
+            raise SessionExpiredError(str(exc)) from exc
+        except CaptureError:
+            raise
+        except Exception as exc:
+            raise CaptureError(
+                "Couldn't reach Riot to approve the sign-in. Check your connection "
+                "and try again."
+            ) from exc
+        return session

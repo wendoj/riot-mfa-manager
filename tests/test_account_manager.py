@@ -6,17 +6,19 @@ import pytest
 
 from core.account_manager import AccountManager
 from core.adapter_runner import RunnerResult
-from core.errors import CaptureError, InvalidSecretError
+from core.errors import CaptureError, InvalidSecretError, SessionExpiredError
 from core.models import SessionData
 from core.totp import TotpParams
 from core.vault import Vault
+
+KEY = bytes(range(32))
 
 SECRET = "JBSWY3DPEHPK3PXP"
 
 
 @pytest.fixture
 def manager(tmp_path):
-    vault = Vault.create(tmp_path / "vault.json", "pw")
+    vault = Vault.create(tmp_path / "vault.json", KEY)
     return AccountManager(vault)
 
 
@@ -24,6 +26,7 @@ class FakeRunner:
     def __init__(self, result=None, error=None):
         self._result = result
         self._error = error
+        self.qr_payload = None
 
     def run_capture(self, adapter_name, progress):
         progress("starting")
@@ -32,7 +35,11 @@ class FakeRunner:
         return self._result
 
     def available_adapters(self):
-        return ["generic", "example"]
+        return ["riot"]
+
+    def qr_sign_in(self, session, payload):
+        self.qr_payload = payload
+        return SessionData(adapter_name=session.adapter_name, blob={"token": "rotated"})
 
 
 def test_add_manual_and_list(manager):
@@ -96,38 +103,87 @@ def test_delete(manager):
 
 
 def test_web_login_capture_success(tmp_path):
-    vault = Vault.create(tmp_path / "vault.json", "pw")
+    vault = Vault.create(tmp_path / "vault.json", KEY)
     result = RunnerResult(
         secret_b32=SECRET,
         params=TotpParams("SHA256", 8, 30),
-        session=SessionData(adapter_name="generic", blob={"token": "t"}),
-        issuer="Generic",
+        session=SessionData(adapter_name="riot", blob={"token": "t"}),
+        issuer="Riot Games",
     )
     mgr = AccountManager(vault, FakeRunner(result=result))
-    account_id = mgr.add_via_web_login("generic")
+    account_id = mgr.add_via_web_login()
     meta = {m.meta.id: m.meta for m in mgr.accounts()}[account_id]
-    assert meta.issuer == "Generic"
+    assert meta.issuer == "Riot Games"
+    assert meta.label == "Riot account"
     assert "capture_secret" in meta.capabilities
     assert vault.get_session(account_id).blob == {"token": "t"}
 
 
 def test_web_login_capture_failure_stores_nothing(tmp_path):
-    vault = Vault.create(tmp_path / "vault.json", "pw")
+    vault = Vault.create(tmp_path / "vault.json", KEY)
     mgr = AccountManager(vault, FakeRunner(error=CaptureError("login failed")))
     with pytest.raises(CaptureError):
-        mgr.add_via_web_login("generic")
+        mgr.add_via_web_login()
     assert mgr.accounts() == []
 
 
 def test_web_login_without_session_stores_none(tmp_path):
-    vault = Vault.create(tmp_path / "vault.json", "pw")
+    vault = Vault.create(tmp_path / "vault.json", KEY)
     result = RunnerResult(secret_b32=SECRET, params=TotpParams(), session=None)
     mgr = AccountManager(vault, FakeRunner(result=result))
-    account_id = mgr.add_via_web_login("generic")
+    account_id = mgr.add_via_web_login()
     assert vault.get_session(account_id) is None
 
 
 def test_available_adapters(tmp_path):
-    vault = Vault.create(tmp_path / "vault.json", "pw")
+    vault = Vault.create(tmp_path / "vault.json", KEY)
     mgr = AccountManager(vault, FakeRunner(result=None))
-    assert mgr.available_adapters() == ["generic", "example"]
+    assert mgr.available_adapters() == ["riot"]
+
+
+def _riot_manager(tmp_path, session=True):
+    vault = Vault.create(tmp_path / "vault.json", KEY)
+    result = RunnerResult(
+        secret_b32=SECRET,
+        params=TotpParams(),
+        session=SessionData(adapter_name="riot", blob={"token": "t"}) if session else None,
+        issuer="Riot Games",
+    )
+    runner = FakeRunner(result=result)
+    return AccountManager(vault, runner), vault, runner
+
+
+def test_web_login_uses_given_label(tmp_path):
+    mgr, _, _ = _riot_manager(tmp_path)
+    account_id = mgr.add_via_web_login(label="  Main  ")
+    meta = {m.meta.id: m.meta for m in mgr.accounts()}[account_id]
+    assert meta.label == "Main"
+
+
+def test_rename_keeps_issuer_and_rejects_empty(tmp_path):
+    mgr, _, _ = _riot_manager(tmp_path)
+    account_id = mgr.add_via_web_login()
+    mgr.rename(account_id, "Smurf")
+    meta = {m.meta.id: m.meta for m in mgr.accounts()}[account_id]
+    assert (meta.label, meta.issuer) == ("Smurf", "Riot Games")
+    with pytest.raises(ValueError):
+        mgr.rename(account_id, "  ")
+
+
+def test_approve_qr_persists_rotated_session(tmp_path):
+    mgr, vault, runner = _riot_manager(tmp_path)
+    account_id = mgr.add_via_web_login()
+    code_before = mgr.current_code(account_id).code
+    assert mgr.supports_qr(account_id)
+    mgr.approve_qr(account_id, "suuid:euw1")
+    assert runner.qr_payload == "suuid:euw1"
+    assert vault.get_session(account_id).blob == {"token": "rotated"}
+    assert mgr.current_code(account_id).code == code_before
+
+
+def test_approve_qr_without_session_raises(tmp_path):
+    mgr, _, _ = _riot_manager(tmp_path, session=False)
+    account_id = mgr.add_via_web_login()
+    assert not mgr.supports_qr(account_id)
+    with pytest.raises(SessionExpiredError):
+        mgr.approve_qr(account_id, "suuid:euw1")

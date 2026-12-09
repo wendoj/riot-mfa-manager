@@ -6,7 +6,7 @@ file. Approval runs on a worker thread so the window stays responsive.
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QBuffer, QIODevice, QThread, pyqtSignal
+from PyQt6.QtCore import QThread, pyqtSignal
 from PyQt6.QtGui import QImage
 from PyQt6.QtWidgets import (
     QApplication,
@@ -27,7 +27,7 @@ from .theme import dialog_buttons, primary_button, set_role
 
 
 NO_DECODER = (
-    "Reading QR images needs OpenCV: pip install opencv-python-headless. "
+    "Reading QR images needs zxing-cpp: pip install zxing-cpp. "
     "Until then, paste the QR link instead."
 )
 
@@ -194,28 +194,26 @@ class QrSignInDialog(QDialog):
 
 
 def _decode_qr_qimage(image: QImage) -> str | None:
-    """Best-effort QR decode with OpenCV; None if no code is found."""
+    """Best-effort QR decode with zxing-cpp; None if no code is found."""
     if image.isNull():
         return None
     try:
-        import cv2  # type: ignore
-        import numpy as np  # type: ignore
+        import zxingcpp  # type: ignore
+
+        gray = image.convertToFormat(QImage.Format.Format_Grayscale8)
+        pixels = bytes(gray.constBits().asarray(gray.sizeInBytes()))
+        view = zxingcpp.ImageView(
+            pixels, gray.width(), gray.height(), zxingcpp.ImageFormat.Lum, gray.bytesPerLine()
+        )
+        results = zxingcpp.read_barcodes(view, formats=zxingcpp.BarcodeFormat.QRCode)
     except Exception:
         return None
-    buffer = QBuffer()
-    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
-    image.save(buffer, "PNG")
-    try:
-        pixels = cv2.imdecode(np.frombuffer(bytes(buffer.data()), np.uint8), cv2.IMREAD_COLOR)
-        text, _points, _ = cv2.QRCodeDetector().detectAndDecode(pixels)
-    except Exception:
-        return None
-    return text or None
+    return next((r.text for r in results if r.text), None)
 
 
 def _decoder_available() -> bool:
     try:
-        import cv2  # type: ignore  # noqa: F401
+        import zxingcpp  # type: ignore  # noqa: F401
     except Exception:
         return False
     return True

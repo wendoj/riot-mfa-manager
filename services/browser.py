@@ -16,10 +16,15 @@ from pathlib import Path
 from typing import Any, Callable
 
 
-def _use_bundled_browsers() -> None:
-    """Point Patchright at the Chromium shipped inside a packaged build."""
+def _browser_channel() -> str | None:
+    """Pick the browser for a packaged build.
+
+    The macOS app ships Chromium; point Patchright at it. The Windows app ships
+    none and uses Microsoft Edge, which every Windows 10 and 11 PC has. When
+    run from source, Patchright's own Chromium is used.
+    """
     if not getattr(sys, "frozen", False):
-        return
+        return None
     roots = [
         Path(getattr(sys, "_MEIPASS", "")),
         Path(sys.executable).resolve().parent.parent / "Resources",
@@ -28,7 +33,8 @@ def _use_bundled_browsers() -> None:
         browsers = root / "ms-playwright"
         if browsers.is_dir():
             os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(browsers))
-            return
+            return None
+    return "msedge" if sys.platform.startswith("win") else "chrome"
 
 
 class BrowserRuntimeMissing(RuntimeError):
@@ -98,7 +104,7 @@ class BrowserController:
         self.stop()
 
     def start(self) -> None:  # pragma: no cover
-        _use_bundled_browsers()
+        channel = _browser_channel()
         try:
             from patchright.sync_api import sync_playwright
         except Exception as exc:
@@ -107,7 +113,9 @@ class BrowserController:
                 "extra and run the Patchright install step."
             ) from exc
         self._playwright = sync_playwright().start()
-        self._browser = self._playwright.chromium.launch(headless=self._headless)
+        self._browser = self._playwright.chromium.launch(
+            headless=self._headless, channel=channel
+        )
         self._context = self._browser.new_context()
         self._page = self._context.new_page()
 

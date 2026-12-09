@@ -1,8 +1,8 @@
 """Build one self-contained app for the host OS: python packaging/build.py
 
-1. Download Chromium into build/ms-playwright so it can be bundled.
-2. Run PyInstaller with the spec.
-3. On macOS, copy Chromium into the .app, re-sign it ad hoc, and zip it.
+1. Run PyInstaller with the spec.
+2. On macOS, download Chromium, copy it into the .app, re-sign it ad hoc, and
+   zip it. Windows uses the Edge that ships with the OS, so nothing is bundled.
 
 Output is in dist/: RiotMFAManager.exe on Windows, RiotMFAManager.app and
 RiotMFAManager-macOS.zip on macOS, RiotMFAManager on Linux.
@@ -48,7 +48,6 @@ def finish_macos_app() -> None:
 
 
 def main() -> int:
-    fetch_chromium()
     _run([
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
         "--distpath", str(DIST), "--workpath", str(ROOT / "build" / "pyinstaller"),
@@ -56,6 +55,7 @@ def main() -> int:
     ])
     if sys.platform == "darwin":
         shutil.rmtree(DIST / NAME, ignore_errors=True)
+        fetch_chromium()
         finish_macos_app()
     print(f"Done: {DIST}")
     return 0

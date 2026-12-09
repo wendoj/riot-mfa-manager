@@ -2,9 +2,10 @@
 #
 # Build with:  python packaging/build.py
 #
-# Windows and Linux get a single executable with Chromium inside. macOS gets
-# RiotMFAManager.app; build.py copies Chromium into it after this spec runs,
-# because Chromium.app's symlinks do not survive PyInstaller's data copy.
+# Windows and Linux get a single executable that drives the system's Edge or
+# Chrome. macOS gets RiotMFAManager.app; build.py copies Chromium into it after
+# this spec runs, because Chromium.app's symlinks do not survive PyInstaller's
+# data copy.
 # The vault is never bundled; it lives in the per-platform app-data folder.
 
 import sys
@@ -14,7 +15,6 @@ from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 NAME = "RiotMFAManager"
 project_root = Path(SPECPATH).parent
-browsers = project_root / "build" / "ms-playwright"
 
 hidden = (
     collect_submodules("services")
@@ -23,15 +23,17 @@ hidden = (
 )
 
 datas = collect_data_files("patchright")
-if sys.platform != "darwin" and browsers.is_dir():
-    datas.append((str(browsers), "ms-playwright"))
 
 a = Analysis(
     [str(project_root / "app" / "main.py")],
     pathex=[str(project_root)],
     datas=datas,
     hiddenimports=hidden,
-    excludes=["tkinter", "pytest", "PyQt6.QtWebEngineCore", "PyQt6.QtQml", "PyQt6.QtQuick"],
+    excludes=[
+        "tkinter", "pytest", "cv2", "numpy",
+        "PyQt6.QtWebEngineCore", "PyQt6.QtQml", "PyQt6.QtQuick", "PyQt6.QtNetwork",
+        "PyQt6.QtPdf", "PyQt6.QtSvg", "PyQt6.QtMultimedia", "PyQt6.QtOpenGL",
+    ],
     noarchive=False,
 )
 pyz = PYZ(a.pure, a.zipped_data)

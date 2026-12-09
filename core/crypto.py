@@ -1,7 +1,7 @@
-"""Cryptographic primitives: key derivation and AES-256-GCM.
+"""Cryptographic primitives: AES-256-GCM, and key derivation for backups.
 
-Argon2id is preferred; PBKDF2-HMAC-SHA256 is the fallback. The KDF descriptor
-is stored in the vault header so a vault keeps opening after a parameter bump.
+Backup files are protected by a password. Argon2id is preferred for it;
+PBKDF2-HMAC-SHA256 is the fallback. The KDF descriptor is stored in the backup.
 """
 
 from __future__ import annotations
@@ -84,13 +84,13 @@ def new_kdf_descriptor(prefer_argon2: bool = True) -> KdfDescriptor:
     )
 
 
-def derive_key(master_password: str, kdf: KdfDescriptor) -> bytes:
-    """Derive a 32-byte key from the master password per the descriptor."""
-    password_bytes = master_password.encode("utf-8")
+def derive_key(password: str, kdf: KdfDescriptor) -> bytes:
+    """Derive a 32-byte key from a backup password per the descriptor."""
+    password_bytes = password.encode("utf-8")
     if kdf.name == "argon2id":
         if not _ARGON2_AVAILABLE:
             raise RuntimeError(
-                "This vault uses Argon2id but argon2-cffi is not installed."
+                "This backup uses Argon2id but argon2-cffi is not installed."
             )
         return _argon2_raw(
             secret=password_bytes,

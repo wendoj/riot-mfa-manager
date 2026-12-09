@@ -1,8 +1,8 @@
-"""Security checks: no secret, password, key, or session value leaks.
+"""Security checks: no secret, backup password, key, or session value leaks.
 
 Runs operations that handle sensitive values, captures stdout/stderr and every
 log record, and asserts none of the sensitive values appear. Also confirms
-error messages for wrong password / corrupt record carry no sensitive value.
+error messages for a wrong key / corrupt record carry no sensitive value.
 """
 
 from __future__ import annotations
@@ -18,8 +18,10 @@ from core.account_manager import AccountManager
 from core.errors import CorruptRecordError, UnlockError
 from core.vault import Vault
 
+KEY = bytes(range(32))
+WRONG_KEY = b"\x01" * 32
+
 SECRET = "JBSWY3DPEHPK3PXP"
-MASTER = "super-secret-master-password"
 
 
 class _ListHandler(logging.Handler):
@@ -41,7 +43,7 @@ def _run_sensitive_ops(tmp_path):
     root.setLevel(logging.DEBUG)
 
     with redirect_stdout(out), redirect_stderr(err):
-        vault = Vault.create(tmp_path / "vault.json", MASTER)
+        vault = Vault.create(tmp_path / "vault.json", KEY)
         mgr = AccountManager(vault)
         account_id = mgr.add_manual("Work", "ACME", SECRET)
         mgr.current_code(account_id)
@@ -50,7 +52,7 @@ def _run_sensitive_ops(tmp_path):
         vault.lock()
         reopened = Vault.open(tmp_path / "vault.json")
         try:
-            reopened.unlock("wrong")
+            reopened.unlock(WRONG_KEY)
         except UnlockError as exc:
             print(str(exc))
         raw = json.loads((tmp_path / "vault.json").read_text())
@@ -58,7 +60,7 @@ def _run_sensitive_ops(tmp_path):
         raw["records"][0]["secret"]["ciphertext"] = ("A" if ct[0] != "A" else "B") + ct[1:]
         (tmp_path / "vault.json").write_text(json.dumps(raw))
         v2 = Vault.open(tmp_path / "vault.json")
-        v2.unlock(MASTER)
+        v2.unlock(KEY)
         try:
             v2.get_secret(account_id)
         except CorruptRecordError as exc:
@@ -71,19 +73,19 @@ def _run_sensitive_ops(tmp_path):
 
 def test_no_sensitive_values_in_logs_or_output(tmp_path):
     captured = _run_sensitive_ops(tmp_path)
-    for needle in (SECRET, MASTER, "backup-pw"):
+    for needle in (SECRET, KEY.hex(), "backup-pw"):
         assert needle not in captured, f"{needle!r} leaked into output/logs"
 
 
 def test_error_messages_carry_no_secret(tmp_path):
-    vault = Vault.create(tmp_path / "v.json", MASTER)
+    vault = Vault.create(tmp_path / "v.json", KEY)
     mgr = AccountManager(vault)
     mgr.add_manual("Work", "ACME", SECRET)
     vault.lock()
     reopened = Vault.open(tmp_path / "v.json")
     with pytest.raises(UnlockError) as exc:
-        reopened.unlock("nope")
+        reopened.unlock(WRONG_KEY)
     message = str(exc.value)
     assert SECRET not in message
-    assert MASTER not in message
+    assert KEY.hex() not in message
     assert "record" not in message.lower()

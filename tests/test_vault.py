@@ -1,4 +1,4 @@
-"""Vault tests: round-trip, wrong password, tamper, atomic write, import policies."""
+"""Vault tests: round-trip, wrong key, tamper, atomic write, import policies."""
 
 from __future__ import annotations
 
@@ -9,6 +9,9 @@ import pytest
 from core.errors import CorruptRecordError, ImportError_, UnlockError, VaultStateError
 from core.models import Account, AccountMeta, SessionData
 from core.vault import ConflictPolicy, Vault
+
+KEY = bytes(range(32))
+WRONG_KEY = b"\x01" * 32
 
 SECRET = "JBSWY3DPEHPK3PXP"
 
@@ -31,7 +34,7 @@ def make_account(account_id="id-1", secret=SECRET, session=None):
 
 def test_create_and_roundtrip(tmp_path):
     path = tmp_path / "vault.json"
-    vault = Vault.create(path, "correct horse")
+    vault = Vault.create(path, KEY)
     vault.put_account(make_account())
     vault.lock()
     assert not vault.is_unlocked()
@@ -41,19 +44,19 @@ def test_create_and_roundtrip(tmp_path):
     metas = reopened.list_accounts()
     assert len(metas) == 1 and metas[0].label == "Work"
 
-    reopened.unlock("correct horse")
+    reopened.unlock(KEY)
     assert reopened.get_secret("id-1") == SECRET
 
 
-def test_wrong_password_raises_unlock_error(tmp_path):
+def test_wrong_key_raises_unlock_error(tmp_path):
     path = tmp_path / "vault.json"
-    Vault.create(path, "correct horse").lock()
+    Vault.create(path, KEY).lock()
     vault = Vault.open(path)
     with pytest.raises(UnlockError):
-        vault.unlock("wrong password")
+        vault.unlock(WRONG_KEY)
     # The message must not leak whether any record exists.
     try:
-        vault.unlock("wrong password")
+        vault.unlock(WRONG_KEY)
     except UnlockError as exc:
         assert "record" not in str(exc).lower()
         assert SECRET not in str(exc)
@@ -61,7 +64,7 @@ def test_wrong_password_raises_unlock_error(tmp_path):
 
 def test_tampered_record_raises_corrupt(tmp_path):
     path = tmp_path / "vault.json"
-    vault = Vault.create(path, "pw")
+    vault = Vault.create(path, KEY)
     vault.put_account(make_account())
     vault.lock()
 
@@ -73,14 +76,14 @@ def test_tampered_record_raises_corrupt(tmp_path):
     path.write_text(json.dumps(raw))
 
     vault2 = Vault.open(path)
-    vault2.unlock("pw")
+    vault2.unlock(KEY)
     with pytest.raises(CorruptRecordError):
         vault2.get_secret("id-1")
 
 
 def test_locked_access_denied(tmp_path):
     path = tmp_path / "vault.json"
-    vault = Vault.create(path, "pw")
+    vault = Vault.create(path, KEY)
     vault.put_account(make_account())
     vault.lock()
     reopened = Vault.open(path)
@@ -90,7 +93,7 @@ def test_locked_access_denied(tmp_path):
 
 def test_update_meta_keeps_secret(tmp_path):
     path = tmp_path / "vault.json"
-    vault = Vault.create(path, "pw")
+    vault = Vault.create(path, KEY)
     vault.put_account(make_account())
     vault.update_meta("id-1", "New Label", "NewIssuer")
     assert vault.get_secret("id-1") == SECRET
@@ -101,7 +104,7 @@ def test_update_meta_keeps_secret(tmp_path):
 
 def test_delete_removes_record(tmp_path):
     path = tmp_path / "vault.json"
-    vault = Vault.create(path, "pw")
+    vault = Vault.create(path, KEY)
     vault.put_account(make_account())
     vault.delete_account("id-1")
     assert vault.list_accounts() == []
@@ -109,22 +112,22 @@ def test_delete_removes_record(tmp_path):
 
 def test_session_roundtrip(tmp_path):
     path = tmp_path / "vault.json"
-    vault = Vault.create(path, "pw")
-    session = SessionData(adapter_name="generic", blob={"cookie": "abc"})
+    vault = Vault.create(path, KEY)
+    session = SessionData(adapter_name="riot", blob={"cookie": "abc"})
     vault.put_account(make_account(session=session))
     vault.lock()
     reopened = Vault.open(path)
-    reopened.unlock("pw")
+    reopened.unlock(KEY)
     restored = reopened.get_session("id-1")
     assert restored is not None
-    assert restored.adapter_name == "generic"
+    assert restored.adapter_name == "riot"
     assert restored.blob == {"cookie": "abc"}
 
 
 def test_atomic_write_survives_crash_between_tmp_and_replace(tmp_path, monkeypatch):
     """A kill between the temp write and os.replace leaves the prior vault intact."""
     path = tmp_path / "vault.json"
-    vault = Vault.create(path, "pw")
+    vault = Vault.create(path, KEY)
     vault.put_account(make_account(account_id="orig"))
     original_bytes = path.read_bytes()
 
@@ -143,20 +146,20 @@ def test_atomic_write_survives_crash_between_tmp_and_replace(tmp_path, monkeypat
 
     assert path.read_bytes() == original_bytes
     reopened = Vault.open(path)
-    reopened.unlock("pw")
+    reopened.unlock(KEY)
     ids = {m.id for m in reopened.list_accounts()}
     assert ids == {"orig"}
 
 
 def test_export_import_roundtrip(tmp_path):
     src_vault = tmp_path / "vault.json"
-    vault = Vault.create(src_vault, "pw")
+    vault = Vault.create(src_vault, KEY)
     vault.put_account(make_account(account_id="a", secret=SECRET))
     backup = tmp_path / "backup.enc"
     vault.export_encrypted(backup, "backup-pw")
 
     dst_vault = tmp_path / "vault2.json"
-    dst = Vault.create(dst_vault, "pw2")
+    dst = Vault.create(dst_vault, KEY)
     report = dst.import_encrypted(backup, "backup-pw", ConflictPolicy.SKIP)
     assert report.added == 1
     assert dst.get_secret("a") == SECRET
@@ -164,12 +167,12 @@ def test_export_import_roundtrip(tmp_path):
 
 def test_import_wrong_password_leaves_vault_unchanged(tmp_path):
     src_vault = tmp_path / "vault.json"
-    vault = Vault.create(src_vault, "pw")
+    vault = Vault.create(src_vault, KEY)
     vault.put_account(make_account(account_id="a"))
     backup = tmp_path / "backup.enc"
     vault.export_encrypted(backup, "backup-pw")
 
-    dst = Vault.create(tmp_path / "vault2.json", "pw2")
+    dst = Vault.create(tmp_path / "vault2.json", KEY)
     dst.put_account(make_account(account_id="existing"))
     with pytest.raises(ImportError_):
         dst.import_encrypted(backup, "WRONG", ConflictPolicy.SKIP)
@@ -179,7 +182,7 @@ def test_import_wrong_password_leaves_vault_unchanged(tmp_path):
 
 def test_import_conflict_skip(tmp_path):
     backup = _make_backup(tmp_path, "a")
-    dst = Vault.create(tmp_path / "v.json", "pw")
+    dst = Vault.create(tmp_path / "v.json", KEY)
     dst.put_account(make_account(account_id="a", secret="GEZDGNBVGY3TQOJQ"))
     report = dst.import_encrypted(backup, "bpw", ConflictPolicy.SKIP)
     assert report.skipped == 1
@@ -188,7 +191,7 @@ def test_import_conflict_skip(tmp_path):
 
 def test_import_conflict_replace(tmp_path):
     backup = _make_backup(tmp_path, "a", secret=SECRET)
-    dst = Vault.create(tmp_path / "v.json", "pw")
+    dst = Vault.create(tmp_path / "v.json", KEY)
     dst.put_account(make_account(account_id="a", secret="GEZDGNBVGY3TQOJQ"))
     report = dst.import_encrypted(backup, "bpw", ConflictPolicy.REPLACE)
     assert report.replaced == 1
@@ -197,7 +200,7 @@ def test_import_conflict_replace(tmp_path):
 
 def test_import_conflict_copy(tmp_path):
     backup = _make_backup(tmp_path, "a", secret=SECRET)
-    dst = Vault.create(tmp_path / "v.json", "pw")
+    dst = Vault.create(tmp_path / "v.json", KEY)
     dst.put_account(make_account(account_id="a", secret="GEZDGNBVGY3TQOJQ"))
     report = dst.import_encrypted(backup, "bpw", ConflictPolicy.COPY)
     assert report.copied == 1
@@ -205,7 +208,7 @@ def test_import_conflict_copy(tmp_path):
 
 
 def _make_backup(tmp_path, account_id, secret=SECRET):
-    v = Vault.create(tmp_path / f"src-{account_id}.json", "pw")
+    v = Vault.create(tmp_path / f"src-{account_id}.json", KEY)
     v.put_account(make_account(account_id=account_id, secret=secret))
     backup = tmp_path / f"backup-{account_id}.enc"
     v.export_encrypted(backup, "bpw")

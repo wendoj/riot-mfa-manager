@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "desktop-authenticator"
 version = "0.1.0"
-description = "Cross-platform desktop 2FA manager with an encrypted local vault"
+description = "Desktop authenticator for Riot Games accounts with an encrypted local vault"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
@@ -15,11 +15,13 @@ dependencies = [
     "cryptography>=42.0",
     "argon2-cffi>=23.1",
     "requests>=2.31",
+    "keyring>=24",
 ]
 
 [project.optional-dependencies]
 gui = [
     "PyQt6>=6.6",
+    "opencv-python-headless>=4.8",
 ]
 browser = [
     "patchright>=1.40",

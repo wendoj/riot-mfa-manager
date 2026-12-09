@@ -1,6 +1,6 @@
-"""Encrypted local vault: key derivation, AES-256-GCM records, atomic storage.
+"""Encrypted local vault: AES-256-GCM records, atomic storage.
 
-The derived key lives in memory only while the vault is unlocked. Account
+The key lives in memory only while the vault is unlocked. Account
 metadata is stored in cleartext so the list renders before unlock; only the
 `secret` and `session` of each record are encrypted.
 """
@@ -83,18 +83,13 @@ class Vault:
         self._key: bytearray | None = None
 
     @classmethod
-    def create(cls, path: Path, master_password: str) -> "Vault":
-        """Create a brand-new empty vault at `path` and leave it unlocked."""
-        path = Path(path)
-        kdf = crypto.new_kdf_descriptor(prefer_argon2=True)
-        key = crypto.derive_key(master_password, kdf)
-        verifier = crypto.encrypt(key, _UNLOCK_VERIFIER_PLAINTEXT)
+    def create(cls, path: Path, key: bytes) -> "Vault":
+        """Create an empty vault encrypted under `key`, left unlocked."""
         header = {
             "version": VERSION,
-            "kdf": kdf.to_json(),
-            "verifier": verifier,
+            "verifier": crypto.encrypt(key, _UNLOCK_VERIFIER_PLAINTEXT),
         }
-        vault = cls(path, header, [])
+        vault = cls(Path(path), header, [])
         vault._key = bytearray(key)
         vault._flush()
         return vault
@@ -105,37 +100,19 @@ class Vault:
         path = Path(path)
         with path.open("r", encoding="utf-8") as fh:
             data = json.load(fh)
-        header = {
-            "version": data["version"],
-            "kdf": data["kdf"],
-            "verifier": data["verifier"],
-        }
+        header = {"version": data["version"], "verifier": data["verifier"]}
         records = list(data.get("records", []))
         return cls(path, header, records)
 
-    def unlock(self, master_password: str) -> None:
-        """Derive the key and verify it. Raises UnlockError on failure."""
-        kdf = crypto.KdfDescriptor.from_json(self._header["kdf"])
-        try:
-            key = crypto.derive_key(master_password, kdf)
-        except Exception as exc:
-            raise UnlockError("Unable to unlock the vault.") from exc
-        self._verify_key(key)
-        self._key = bytearray(key)
-
-    def restore_key(self, key: bytes) -> None:
-        """Re-install a vault key obtained out of band (e.g. a session PIN unwrap)."""
-        self._verify_key(key)
-        self._key = bytearray(key)
-
-    def _verify_key(self, key: bytes) -> None:
-        """Confirm `key` opens this vault without decrypting any account record."""
+    def unlock(self, key: bytes) -> None:
+        """Install the vault key after checking it. Raises UnlockError if wrong."""
         try:
             plaintext = crypto.decrypt(key, self._header["verifier"])
-        except InvalidTag as exc:
+        except (InvalidTag, ValueError) as exc:
             raise UnlockError("Unable to unlock the vault.") from exc
         if plaintext != _UNLOCK_VERIFIER_PLAINTEXT:
             raise UnlockError("Unable to unlock the vault.")
+        self._key = bytearray(key)
 
     def lock(self) -> None:
         """Zero the key in memory."""
@@ -232,7 +209,6 @@ class Vault:
     def _container(self) -> dict:
         return {
             "version": self._header["version"],
-            "kdf": self._header["kdf"],
             "verifier": self._header["verifier"],
             "records": self._records,
         }

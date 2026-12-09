@@ -19,6 +19,7 @@ project_root = Path(SPECPATH).parent
 hidden = (
     collect_submodules("services.adapters")
     + collect_submodules("PyQt6")
+    + collect_submodules("keyring.backends")
     + ["argon2", "cryptography", "pyotp", "requests"]
 )
 

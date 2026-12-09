@@ -84,7 +84,7 @@ def test_edit_meta_keeps_secret(manager):
     before = manager.current_code(account_id).code
     manager.edit_meta(account_id, "New", "NewIssuer")
     after = manager.current_code(account_id).code
-    assert before == after  # secret unchanged
+    assert before == after
     meta = {m.meta.id: m.meta for m in manager.accounts()}[account_id]
     assert meta.label == "New" and meta.issuer == "NewIssuer"
 
@@ -108,7 +108,6 @@ def test_web_login_capture_success(tmp_path):
     meta = {m.meta.id: m.meta for m in mgr.accounts()}[account_id]
     assert meta.issuer == "Generic"
     assert "capture_secret" in meta.capabilities
-    # Session was stored.
     assert vault.get_session(account_id).blob == {"token": "t"}
 
 

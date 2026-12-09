@@ -32,7 +32,7 @@ def test_all_registered_adapters_satisfy_contract():
 def test_contract_flags_missing_methods():
     class Broken:
         name = "broken"
-        capabilities = {Capability.PUSH}  # declares push but has no push methods
+        capabilities = {Capability.PUSH}
 
     problems = check_adapter_contract(Broken())
     assert any("register_push" in p for p in problems)
@@ -56,11 +56,10 @@ def test_runner_available_adapters():
 
 
 def test_runner_missing_browser_runtime_maps_to_capture_error(monkeypatch):
-    """If the browser runtime is absent, the runner reports a CaptureError (R11.3)."""
+    """If the browser runtime is absent, the runner reports a CaptureError."""
     registry = AdapterRegistry()
     registry.register(GenericTotpAdapter())
     runner = BrowserAdapterRunner(registry)
-    # Force BrowserController.start to behave as if Patchright is missing.
     from services import browser as browser_mod
 
     def fake_start(self):
@@ -71,8 +70,6 @@ def test_runner_missing_browser_runtime_maps_to_capture_error(monkeypatch):
         runner.run_capture("generic", lambda _m: None)
     assert "runtime" in str(exc.value).lower()
 
-
-# --- generic adapter parsing (no live browser) ---
 
 class FakeCtx:
     def __init__(self, responses):

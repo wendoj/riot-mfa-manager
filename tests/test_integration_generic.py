@@ -41,7 +41,7 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_response(404)
             self.end_headers()
 
-    def log_message(self, *args):  # silence
+    def log_message(self, *args):
         pass
 
 

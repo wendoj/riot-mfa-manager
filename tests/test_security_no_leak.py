@@ -1,4 +1,4 @@
-"""Security checks: no secret, password, key, or session value leaks (NFR 1).
+"""Security checks: no secret, password, key, or session value leaks.
 
 Runs operations that handle sensitive values, captures stdout/stderr and every
 log record, and asserts none of the sensitive values appear. Also confirms
@@ -48,13 +48,11 @@ def _run_sensitive_ops(tmp_path):
         backup = tmp_path / "backup.enc"
         vault.export_encrypted(backup, "backup-pw")
         vault.lock()
-        # Wrong password path.
         reopened = Vault.open(tmp_path / "vault.json")
         try:
             reopened.unlock("wrong")
         except UnlockError as exc:
             print(str(exc))
-        # Corrupt record path.
         raw = json.loads((tmp_path / "vault.json").read_text())
         ct = raw["records"][0]["secret"]["ciphertext"]
         raw["records"][0]["secret"]["ciphertext"] = ("A" if ct[0] != "A" else "B") + ct[1:]

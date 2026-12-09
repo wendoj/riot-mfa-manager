@@ -1,4 +1,4 @@
-"""In-session PIN unlock tests (R5.8)."""
+"""In-session PIN unlock tests."""
 
 from __future__ import annotations
 

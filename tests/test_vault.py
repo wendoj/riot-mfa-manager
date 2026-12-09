@@ -38,7 +38,6 @@ def test_create_and_roundtrip(tmp_path):
 
     reopened = Vault.open(path)
     assert not reopened.is_unlocked()
-    # Metadata is readable before unlock.
     metas = reopened.list_accounts()
     assert len(metas) == 1 and metas[0].label == "Work"
 
@@ -142,15 +141,12 @@ def test_atomic_write_survives_crash_between_tmp_and_replace(tmp_path, monkeypat
         vault.put_account(make_account(account_id="second"))
     monkeypatch.setattr(os_mod, "replace", real_replace)
 
-    # The original vault file is unchanged.
     assert path.read_bytes() == original_bytes
     reopened = Vault.open(path)
     reopened.unlock("pw")
     ids = {m.id for m in reopened.list_accounts()}
     assert ids == {"orig"}
 
-
-# --- export / import ---
 
 def test_export_import_roundtrip(tmp_path):
     src_vault = tmp_path / "vault.json"
@@ -159,7 +155,6 @@ def test_export_import_roundtrip(tmp_path):
     backup = tmp_path / "backup.enc"
     vault.export_encrypted(backup, "backup-pw")
 
-    # Fresh empty vault imports it.
     dst_vault = tmp_path / "vault2.json"
     dst = Vault.create(dst_vault, "pw2")
     report = dst.import_encrypted(backup, "backup-pw", ConflictPolicy.SKIP)
@@ -188,7 +183,6 @@ def test_import_conflict_skip(tmp_path):
     dst.put_account(make_account(account_id="a", secret="GEZDGNBVGY3TQOJQ"))
     report = dst.import_encrypted(backup, "bpw", ConflictPolicy.SKIP)
     assert report.skipped == 1
-    # Original secret kept.
     assert dst.get_secret("a") == "GEZDGNBVGY3TQOJQ"
 
 

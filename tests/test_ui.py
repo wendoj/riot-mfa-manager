@@ -60,7 +60,6 @@ def test_main_window_lists_and_refreshes(qtbot, manager):
     window = MainWindow(manager, settings)
     qtbot.addWidget(window)
     assert window._list.count() == 1
-    # The single timer tick updates codes without error.
     window._tick()
 
 
@@ -87,6 +86,5 @@ def test_copy_auto_clear(qtbot, manager):
     window._copy_selected()
     clipboard = QApplication.clipboard()
     assert clipboard.text() == window._copied_value
-    # Clear fires manually (don't wait on the real timer).
     window._clear_clipboard()
     assert clipboard.text() == ""

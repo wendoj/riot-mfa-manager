@@ -70,7 +70,6 @@ def test_digit_counts(digits):
 @pytest.mark.parametrize("period", [15, 45, 60])
 def test_non_default_periods(period):
     params = TotpParams(algorithm="SHA1", digits=6, period=period)
-    # Two times within the same window produce the same code.
     code_a = generate(_b32(SEED_SHA1_ASCII), params, at=0)
     code_b = generate(_b32(SEED_SHA1_ASCII), params, at=period - 1)
     assert code_a == code_b
@@ -97,8 +96,6 @@ def test_invalid_params_rejected():
         TotpParams(period=0)
 
 
-# --- normalise_base32 ---
-
 @pytest.mark.parametrize(
     "raw, expected",
     [
@@ -118,8 +115,6 @@ def test_normalise_invalid(raw):
     with pytest.raises(InvalidSecretError):
         normalise_base32(raw)
 
-
-# --- parse_otpauth_uri ---
 
 def test_parse_otpauth_full():
     uri = (

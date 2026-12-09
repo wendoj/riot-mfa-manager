@@ -1,4 +1,4 @@
-"""Tests for optional push/QR routing and capability gating (R8, R9)."""
+"""Tests for optional push/QR routing and capability gating."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ class FullAdapter:
         self.responded = None
         self.qr_payload = None
 
-    def login_and_capture_secret(self, ctx):  # pragma: no cover - not exercised here
+    def login_and_capture_secret(self, ctx):  # pragma: no cover
         raise NotImplementedError
 
     def register_push(self, session):

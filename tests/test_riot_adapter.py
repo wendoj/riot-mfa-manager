@@ -29,7 +29,6 @@ def test_params_are_riot_mobile_defaults():
 
 
 def test_enabled_by_default_is_registered():
-    # Shipped enabled: auto-registered through the default registry.
     assert riot.ENABLED is True
     assert isinstance(riot.get_adapter(), RiotAdapter)
 
@@ -44,8 +43,6 @@ def test_get_adapter_when_enabled(monkeypatch):
     adapter = riot.get_adapter()
     assert isinstance(adapter, RiotAdapter)
 
-
-# --- pure helpers ---
 
 def test_email_mfa_enabled_variants():
     assert riot._email_mfa_enabled({"factors": [{"factor": "email", "status": "enabled"}]})
@@ -63,7 +60,7 @@ def test_jar_for_host_filters_and_prefers_specific_domain():
     jar = riot._jar_for_host(cookies, "auth.riotgames.com")
     assert jar["ssid"] == "a"
     assert "other" not in jar
-    assert jar.get("wide") == "c"  # parent-domain cookie also applies
+    assert jar.get("wide") == "c"
 
 
 @pytest.mark.parametrize(

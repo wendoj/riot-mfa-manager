@@ -40,6 +40,9 @@ riot-mfa-manager = "app.main:main"
 [tool.setuptools]
 packages = ["app", "core", "services", "services.adapters", "ui"]
 
+[tool.setuptools.package-data]
+ui = ["assets/ranks/*.png", "assets/fonts/*.ttf", "assets/fonts/*.txt"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [

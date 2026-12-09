@@ -23,6 +23,11 @@ hidden = (
 
 icons = project_root / "packaging" / "icon"
 datas = collect_data_files("patchright") + [(str(icons / "icon.png"), "icon")]
+ui_assets = project_root / "ui" / "assets"
+datas += [
+    (str(ui_assets / "ranks"), "ui/assets/ranks"),
+    (str(ui_assets / "fonts"), "ui/assets/fonts"),
+]
 
 a = Analysis(
     [str(project_root / "app" / "main.py")],

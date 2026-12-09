@@ -7,9 +7,12 @@ How it works (mirrors Riot's own mobile 2FA enrolment):
      the credentials; the user types them in the window.
   2. We poll the browser cookie jar until the RSO session is live: `ssid` on
      auth.riotgames.com plus `a12l-csrf-prod` on account.riotgames.com.
-  3. Using those cookies via Requests, we confirm email MFA is enabled, then
-     POST .../mfa/v2/factors/riotmobile/enable, which returns the Base32 secret.
-  4. The SSO cookies are returned as the session so QR sign-in works later
+  3. We read the account's MFA factors. If Riot Mobile 2FA is already on (an
+     authenticator phone owns it), we turn it off with DELETE .../riotmobile,
+     exactly as Riot's settings page does, so this app can take it over.
+  4. POST .../mfa/v2/factors/riotmobile/enable returns the Base32 secret, and
+     .../verify activates it with a code generated from that secret.
+  5. The SSO cookies are returned as the session so QR sign-in works later
      without re-logging in.
 
 CAPABILITIES: capture_secret, qr.
@@ -23,8 +26,7 @@ push-receiver service, which this adapter does not implement.
 
 LEGAL / ToS: automating Riot's login may violate Riot's Terms of Service and
 can lead to account suspension. The app shows a one-time warning that the user
-must acknowledge. Use only on an account you own, with email MFA already
-enabled. This adapter is enabled by default (see ENABLED below).
+must acknowledge. Use only on an account you own. This adapter is enabled by default (see ENABLED below).
 """
 
 from __future__ import annotations
@@ -56,6 +58,7 @@ VERIFY_MFA_URL = (
     "https://account.riotgames.com/api/mfa/v2/factors/riotmobile/verify"
 )
 MFA_FACTORS_URL = "https://account.riotgames.com/api/mfa/v2/factors"
+RIOTMOBILE_FACTOR_URL = "https://account.riotgames.com/api/mfa/v2/factors/riotmobile"
 
 # Riot's enable response carries the secret but no algorithm, and the factor
 # stays verified:false until a generated code is POSTed to .../verify. Riot's
@@ -117,26 +120,20 @@ class RiotAdapter:
             ctx.http.cookies.set(name, value, domain=ACCOUNT_HOST)
 
         factors = self._get_json(ctx, MFA_FACTORS_URL, cookie_csrf)
-        if not _email_mfa_enabled(factors):
-            raise CaptureError(
-                "Enable email 2FA on this Riot account first, then add it here."
-            )
 
         self._let_page_settle(ctx, page_tokens)
         candidates = _unique(page_tokens + [_meta_csrf(ctx.page), cookie_csrf])
 
-        resp = None
-        csrf = cookie_csrf
-        for csrf in candidates:
-            resp = _BrowserResponse(
-                ctx.page.request.post(
-                    ENABLE_MFA_URL, headers=_browser_api_headers(csrf), data="{}"
-                )
-            )
-            if not _is_csrf_rejection(resp):
-                break
+        if _factor_enabled(factors, "riotmobile"):
+            resp, _ = self._send(ctx, "delete", RIOTMOBILE_FACTOR_URL, candidates)
+            if resp is None or resp.status_code >= 400:
+                raise CaptureError(_disable_failure_message(resp))
+
+        resp, csrf = self._send(ctx, "post", ENABLE_MFA_URL, candidates, data="{}")
         if resp is None or resp.status_code >= 400:
-            raise CaptureError(_enable_failure_message(resp))
+            raise CaptureError(
+                _enable_failure_message(resp, email_on=_email_mfa_enabled(factors))
+            )
         try:
             payload = resp.json()
         except ValueError:
@@ -160,6 +157,19 @@ class RiotAdapter:
             session=session,
             issuer="Riot Games",
         )
+
+    def _send(self, ctx, method, url, candidates, data=None):  # pragma: no cover
+        """Call the account API from the browser, trying each CSRF token until one is accepted."""
+        resp = None
+        csrf = candidates[0] if candidates else None
+        for csrf in candidates:
+            kwargs = {"headers": _browser_api_headers(csrf)}
+            if data is not None:
+                kwargs["data"] = data
+            resp = _BrowserResponse(getattr(ctx.page.request, method)(url, **kwargs))
+            if not _is_csrf_rejection(resp):
+                break
+        return resp, csrf
 
     def _verify_factor(self, ctx, csrf, secret) -> TotpParams:  # pragma: no cover
         """Activate the factor by POSTing a generated code to .../verify.
@@ -330,12 +340,8 @@ def _is_csrf_rejection(resp) -> bool:
 _ERROR_FIELDS = ("errorCode", "error_code", "error", "code", "message", "description")
 
 
-def _enable_failure_message(resp) -> str:
-    """Explain a rejected enable request using only Riot's error fields.
-
-    Error responses never carry the secret, and only short, known error fields
-    are echoed, so nothing sensitive reaches the UI.
-    """
+def _error_details(resp) -> str:
+    """Riot's short error fields from a response, never its whole body."""
     details = []
     try:
         body = resp.json()
@@ -346,9 +352,36 @@ def _enable_failure_message(resp) -> str:
             value = body.get(field)
             if isinstance(value, (str, int)) and str(value).strip():
                 details.append(f"{field}: {str(value)[:80]}")
-    reason = "; ".join(details) or "no details"
+    return "; ".join(details) or "no details"
+
+
+def _disable_failure_message(resp) -> str:
+    """Explain why the existing Riot Mobile 2FA couldn't be turned off."""
+    if resp is None:
+        return "Riot didn't answer the request to turn off the old Riot Mobile 2FA. Try again. Nothing was changed."
+    reason = _error_details(resp)
+    if resp.status_code in (401, 403):
+        hint = "Riot wants a fresh sign-in before turning off Riot Mobile 2FA. Add the account again."
+    elif resp.status_code == 429:
+        hint = "Riot is rate-limiting requests. Wait a few minutes and try again."
+    else:
+        hint = "Riot Mobile 2FA is already on and Riot refused to turn it off. Turn it off in your Riot account, then add it again."
+    return f"{hint} (HTTP {resp.status_code}, {reason}). Nothing was stored."
+
+
+def _enable_failure_message(resp, email_on: bool = True) -> str:
+    """Explain a rejected enable request using only Riot's error fields.
+
+    Error responses never carry the secret, and only short, known error fields
+    are echoed, so nothing sensitive reaches the UI.
+    """
+    if resp is None:
+        return "Riot didn't answer the request to turn on Riot Mobile 2FA. Try again. Nothing was stored."
+    reason = _error_details(resp)
     if resp.status_code == 409 or "already" in reason.lower():
-        hint = "Riot Mobile 2FA looks already on. Turn it off in your Riot account, then add it again."
+        hint = "Riot Mobile 2FA is still on and couldn't be switched over. Try adding the account again."
+    elif not email_on and resp.status_code in (400, 403, 422):
+        hint = "Riot wants email 2FA on before Riot Mobile 2FA. Turn on email 2FA in your Riot account, then add it again."
     elif "csrf" in reason.lower():
         hint = "Riot didn't accept the security token from the sign-in page. Try again, and wait for your Riot account page to finish loading before closing anything."
     elif resp.status_code in (401, 403):
@@ -435,12 +468,17 @@ def _shape(payload) -> str:
     return f"a {type(payload).__name__}"
 
 
-def _email_mfa_enabled(factors) -> bool:
+def _factor_enabled(factors, name: str) -> bool:
+    """True when the factors list says `name` (email, riotmobile, ...) is on."""
     items = factors if isinstance(factors, list) else (factors or {}).get("factors", [])
     for factor in items:
-        if isinstance(factor, dict) and factor.get("factor") == "email":
+        if isinstance(factor, dict) and factor.get("factor") == name:
             return factor.get("status") == "enabled"
     return False
+
+
+def _email_mfa_enabled(factors) -> bool:
+    return _factor_enabled(factors, "email")
 
 
 def _domain_matches(cookie_domain: str, host: str) -> bool:

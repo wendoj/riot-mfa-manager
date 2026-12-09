@@ -76,8 +76,9 @@ class AddRiotAccountDialog(QDialog):
         layout.addWidget(steps)
 
         before = QLabel(
-            "Before you start: email 2FA must be on for this account, and Riot "
-            "Mobile 2FA must be off."
+            "If Riot Mobile 2FA is already on for this account, this app takes "
+            "it over and the Riot Mobile app on your phone stops getting codes "
+            "for it."
         )
         before.setObjectName("muted")
         before.setWordWrap(True)

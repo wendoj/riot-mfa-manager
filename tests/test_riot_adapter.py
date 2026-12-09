@@ -108,8 +108,8 @@ def test_failure_message_reports_status_and_error_code():
 
 
 def test_failure_message_hints_already_enabled_only_when_riot_says_so():
-    assert "already on" in riot._enable_failure_message(_Resp(409, None))
-    assert "already on" not in riot._enable_failure_message(_Resp(400, {"error": "bad_body"}))
+    assert "still on" in riot._enable_failure_message(_Resp(409, None))
+    assert "still on" not in riot._enable_failure_message(_Resp(400, {"error": "bad_body"}))
 
 
 def test_shape_lists_keys_not_values():
@@ -160,3 +160,25 @@ def test_verify_failure_message_hides_secret_and_reports_status():
     assert "HTTP 400" in msg and "invalid_otp" in msg
     assert "JBSWY3DPEHPK3PXP" not in msg
     assert "didn't accept" in riot._verify_failure_message(None)
+
+
+def test_factor_enabled_reads_riot_mobile_status():
+    factors = [
+        {"factor": "email", "status": "enabled"},
+        {"factor": "riotmobile", "status": "enabled", "device": "Pixel"},
+    ]
+    assert riot._factor_enabled(factors, "riotmobile")
+    assert not riot._factor_enabled([{"factor": "riotmobile", "status": "disabled"}], "riotmobile")
+    assert not riot._factor_enabled([], "riotmobile")
+
+
+def test_disable_failure_message_explains_without_leaking():
+    msg = riot._disable_failure_message(_Resp(403, {"errorCode": "reauth_required", "secret": "X"}))
+    assert "fresh sign-in" in msg and "reauth_required" in msg and "secret" not in msg
+    assert "didn't answer" in riot._disable_failure_message(None)
+
+
+def test_enable_failure_mentions_email_only_when_it_is_off():
+    resp = _Resp(400, {"errorCode": "invalid_state"})
+    assert "email 2FA" in riot._enable_failure_message(resp, email_on=False)
+    assert "email 2FA" not in riot._enable_failure_message(resp, email_on=True)

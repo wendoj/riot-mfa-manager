@@ -1,4 +1,4 @@
-"""Cross-platform packaging helper (R11.1-R11.3).
+"""Cross-platform packaging helper.
 
 Runs PyInstaller with the shared spec on the host OS. On any platform:
     python packaging/build.py
@@ -24,8 +24,6 @@ def _run(cmd: list[str]) -> int:
 
 
 def main() -> int:
-    # Fetch the Chromium runtime for Patchright so PyInstaller can bundle it.
-    # Non-fatal: the app reports a clear error at launch if it is missing (R11.3).
     patchright_rc = _run([sys.executable, "-m", "patchright", "install", "chromium"])
     if patchright_rc != 0:
         print(

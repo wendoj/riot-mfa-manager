@@ -1,16 +1,11 @@
-# PyInstaller spec — builds a standalone executable for the host OS (R11.1).
+# PyInstaller spec — builds a standalone executable for the host OS.
 #
 # Build:  pyinstaller packaging/desktop_authenticator.spec
 #
-# Produces:
-#   Windows -> dist/DesktopAuthenticator/DesktopAuthenticator.exe
-#   macOS   -> dist/DesktopAuthenticator.app
-#   Linux   -> dist/DesktopAuthenticator/DesktopAuthenticator
-#
 # The vault is NOT bundled; it is resolved at runtime to the per-platform
-# app-data directory (R11.2). The Patchright browser runtime is fetched with
+# app-data directory. The Patchright browser runtime is fetched with
 # `patchright install chromium` and bundled via the collected data, or the app
-# reports a clear error if it is missing (R11.3).
+# reports a clear error if it is missing.
 
 import sys
 from pathlib import Path
@@ -28,7 +23,6 @@ hidden = (
 )
 
 datas = []
-# Bundle Patchright's browser data if present in the build environment.
 try:
     datas += collect_data_files("patchright")
 except Exception:
@@ -59,7 +53,7 @@ exe = EXE(
     bootloader_ignore_signals=False,
     strip=False,
     upx=True,
-    console=False,  # GUI app: no console window on Windows
+    console=False,
 )
 
 coll = COLLECT(
@@ -71,7 +65,6 @@ coll = COLLECT(
     name="DesktopAuthenticator",
 )
 
-# On macOS, also wrap it as an .app bundle.
 if sys.platform == "darwin":
     app = BUNDLE(
         coll,

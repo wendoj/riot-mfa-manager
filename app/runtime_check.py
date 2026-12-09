@@ -1,4 +1,4 @@
-"""Startup checks for the packaged app (R11.3).
+"""Startup checks for the packaged app.
 
 Reports a clear error when the browser runtime the automation needs is missing,
 without blocking the rest of the app (manual add and TOTP still work).

@@ -32,8 +32,8 @@ TOS_WARNING = (
 
 class _CaptureWorker(QThread):
     progress = pyqtSignal(str)
-    succeeded = pyqtSignal(str)  # account id
-    failed = pyqtSignal(str)  # reason
+    succeeded = pyqtSignal(str)
+    failed = pyqtSignal(str)
 
     def __init__(self, manager: AccountManager, adapter_name: str):
         super().__init__()
@@ -48,7 +48,7 @@ class _CaptureWorker(QThread):
             self.succeeded.emit(account_id)
         except CaptureError as exc:
             self.failed.emit(exc.reason)
-        except Exception:  # never leak internals
+        except Exception:
             self.failed.emit("The web login did not complete; nothing was stored.")
 
 

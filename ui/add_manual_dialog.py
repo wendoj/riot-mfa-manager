@@ -1,6 +1,6 @@
 """AddManualDialog — add an account from a Base32 secret or otpauth:// URI.
 
-Inline validation; on success the caller shows the live code immediately (R3.5).
+Inline validation; on success the caller shows the live code immediately.
 """
 
 from __future__ import annotations

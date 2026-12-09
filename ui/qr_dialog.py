@@ -1,4 +1,4 @@
-"""QrSignInDialog — accept a QR payload (pasted, or read from an image) (R9.1).
+"""QrSignInDialog — accept a QR payload (pasted, or read from an image).
 
 Shown only for QR-capable accounts. On an expired session the caller reports
 that re-authentication is required.

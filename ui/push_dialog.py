@@ -1,4 +1,4 @@
-"""PushApprovalDialog — approve or deny a push login (R8).
+"""PushApprovalDialog — approve or deny a push login.
 
 Shown only for accounts whose adapter declares the PUSH capability. The decision
 is sent back to the service through the adapter.

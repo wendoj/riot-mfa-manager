@@ -45,7 +45,6 @@ markers = [
     "browser: tests that require a browser runtime (Patchright).",
     "integration: opt-in tests that hit the network or a local server.",
 ]
-# Headless default: exclude Qt, browser, and integration suites.
 addopts = "-m 'not qt and not browser and not integration'"
 filterwarnings = [
     "ignore:.*OTP secret.*:UserWarning",

@@ -1,4 +1,4 @@
-"""TrayIcon — show/hide the window, lock the vault, quit (R7).
+"""TrayIcon — show/hide the window, lock the vault, quit.
 
 Honours the background-mode setting: when background mode is off, closing the
 window quits the app; when on, the app keeps running in the tray.

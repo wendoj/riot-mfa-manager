@@ -1,6 +1,6 @@
 # Riot MFA Manager
 
-Riot Mobile 2FA codes on your computer, for every Riot account you have.
+Manage all your Riot Mobile 2FA codes on your computer.
 
 ![Riot MFA Manager showing three accounts with their codes and Valorant ranks](docs/screenshot.png)
 

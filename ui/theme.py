@@ -1,8 +1,7 @@
-"""The app's look: a neutral monochrome palette for dark and light, every control styled.
+"""The app's look: one dark, neutral monochrome palette, every control styled.
 
 Every button, field and surface is styled here, so nothing falls back to the
-platform look halfway through a window. The palette follows the system
-light/dark setting and updates live when it changes.
+platform look halfway through a window.
 """
 
 from __future__ import annotations
@@ -33,39 +32,12 @@ DARK = {
     "success": "#4ade80",
 }
 
-LIGHT = {
-    "bg": "#f5f5f6",
-    "card": "#ffffff",
-    "card_hover": "#fafafa",
-    "border": "#e4e4e7",
-    "focus": "#71717a",
-    "text": "#18181b",
-    "muted": "#71717a",
-    "accent": "#18181b",
-    "accent_hover": "#3f3f46",
-    "accent_text": "#ffffff",
-    "button": "#ebebed",
-    "button_hover": "#e0e0e3",
-    "track": "#ebebed",
-    "selection": "#d4d4d8",
-    "urgent": "#c2680c",
-    "error": "#dc2626",
-    "success": "#15803d",
-}
-
 _current = dict(DARK)
 
 
 def colors() -> dict:
     """The active palette, for widgets that paint themselves."""
     return _current
-
-
-def is_dark(app: QApplication) -> bool:
-    scheme = app.styleHints().colorScheme()
-    if scheme != Qt.ColorScheme.Unknown:
-        return scheme == Qt.ColorScheme.Dark
-    return app.palette().window().color().lightness() < 128
 
 
 def stylesheet(c: dict) -> str:
@@ -238,15 +210,9 @@ QToolTip {{
 
 
 def apply(app: QApplication) -> None:
-    """Style the whole app and follow system light/dark changes."""
-
-    def restyle() -> None:
-        _current.clear()
-        _current.update(DARK if is_dark(app) else LIGHT)
-        app.setStyleSheet(stylesheet(_current))
-
-    restyle()
-    app.styleHints().colorSchemeChanged.connect(lambda _scheme: restyle())
+    """Style the whole app in the dark palette, whatever the system setting."""
+    app.styleHints().setColorScheme(Qt.ColorScheme.Dark)
+    app.setStyleSheet(stylesheet(_current))
 
 
 def code_font(point_size: int = 26) -> QFont:

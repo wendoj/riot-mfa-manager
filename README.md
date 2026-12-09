@@ -54,9 +54,12 @@ python packaging/build.py
 ```
 
 Builds for the computer you run it on: `dist/RiotMFAManager.exe` on Windows,
-`dist/RiotMFAManager.app` plus `dist/RiotMFAManager-macOS.zip` on macOS. Chromium
-is bundled, so the result is large (about 300 MB). Pushing a `v*` tag builds
-both on GitHub Actions and attaches them to a release.
+`dist/RiotMFAManager.app` plus `dist/RiotMFAManager-macOS.zip` on macOS. Pushing
+a `v*` tag builds both on GitHub Actions and attaches them to a release.
+
+No browser is bundled. For Riot sign-in the app uses Microsoft Edge on Windows
+and Google Chrome on macOS. On a Mac without Chrome, it downloads Chromium once,
+on the first sign-in, into the app-data folder.
 
 ## Notes
 

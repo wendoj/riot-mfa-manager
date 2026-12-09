@@ -2,77 +2,54 @@
 
 Turning 2FA off first means removing an account can't lock anyone out of it.
 The turn-off runs in a Riot browser window on a worker thread while a small
-dialog shows progress; if Riot refuses, the user can still remove or keep it.
+dialog shows progress; if Riot refuses, the user can still remove it or cancel.
 """
 
 from __future__ import annotations
 
 from PyQt6.QtCore import QThread, pyqtSignal
-from PyQt6.QtWidgets import (
-    QDialog,
-    QLabel,
-    QMessageBox,
-    QProgressBar,
-    QVBoxLayout,
-    QWidget,
-)
+from PyQt6.QtWidgets import QDialog, QLabel, QProgressBar, QWidget
 
 from core.account_manager import AccountManager
+
+from .theme import confirm, dialog_layout
 
 
 def remove_account(manager: AccountManager, account_id: str, label: str, parent: QWidget) -> bool:
     """Ask, turn off 2FA at Riot if possible, then remove. True if it was removed."""
-    box = QMessageBox(parent)
-    box.setIcon(QMessageBox.Icon.Warning)
-    box.setWindowTitle("Remove account")
-    box.setText(f"Remove “{label}”?")
-    can_turn_off = manager.can_turn_off_mfa()
-    if can_turn_off:
-        box.setInformativeText(
-            "Riot Mobile 2FA is turned off on your Riot account first, so you can "
-            "still sign in with the code Riot emails you. A Riot window opens "
-            "for a moment to do it."
-        )
-        turn_off = box.addButton("Turn off 2FA and remove", QMessageBox.ButtonRole.AcceptRole)
-        remove_only = box.addButton("Remove only", QMessageBox.ButtonRole.DestructiveRole)
-    else:
-        box.setInformativeText(
-            "If Riot Mobile 2FA is still on for this account, you won't be able to "
-            "get sign-in codes anymore. Turn it off in your Riot account settings "
-            "first."
-        )
-        turn_off = None
-        remove_only = box.addButton("Remove", QMessageBox.ButtonRole.DestructiveRole)
-    cancel = box.addButton(QMessageBox.StandardButton.Cancel)
-    box.setDefaultButton(turn_off or cancel)
-    box.exec()
-
-    clicked = box.clickedButton()
-    if clicked is remove_only:
+    if not manager.can_turn_off_mfa():
+        if not confirm(
+            parent,
+            "Remove account",
+            f"Remove “{label}”?",
+            "Turn off Riot Mobile 2FA in your Riot account settings first, or you "
+            "won't be able to get sign-in codes for this account anymore.",
+            "Remove",
+        ):
+            return False
         manager.delete(account_id)
         return True
-    if turn_off is None or clicked is not turn_off:
+
+    if not confirm(
+        parent,
+        "Remove account",
+        f"Remove “{label}”?",
+        "Riot Mobile 2FA is turned off on your Riot account first, so you can still "
+        "sign in with the code Riot emails you. A Riot window opens briefly to do it.",
+        "Remove",
+    ):
         return False
 
     progress = TurnOffDialog(manager, account_id, parent)
     progress.exec()
-    if progress.error is None:
-        manager.delete(account_id)
-        return True
-
-    failed = QMessageBox(parent)
-    failed.setIcon(QMessageBox.Icon.Warning)
-    failed.setWindowTitle("Couldn't turn off 2FA")
-    failed.setText("Riot Mobile 2FA is still on for this account.")
-    failed.setInformativeText(
-        f"{progress.error}\n\nIf you remove the account now, turn off Riot Mobile "
-        "2FA in your Riot account settings before you sign out."
-    )
-    anyway = failed.addButton("Remove anyway", QMessageBox.ButtonRole.DestructiveRole)
-    keep = failed.addButton("Keep account", QMessageBox.ButtonRole.RejectRole)
-    failed.setDefaultButton(keep)
-    failed.exec()
-    if failed.clickedButton() is anyway:
+    if progress.error is None or confirm(
+        parent,
+        "Couldn't turn off 2FA",
+        "Riot Mobile 2FA is still on",
+        f"{progress.error} If you remove the account anyway, turn off Riot Mobile "
+        "2FA in your Riot account settings.",
+        "Remove anyway",
+    ):
         manager.delete(account_id)
         return True
     return False
@@ -89,9 +66,7 @@ class TurnOffDialog(QDialog):
         self.error: str | None = None
         self.was_on = False
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 18, 20, 18)
-        layout.setSpacing(12)
+        layout = dialog_layout(self)
         self._status = QLabel("Starting…")
         self._status.setObjectName("muted")
         self._status.setWordWrap(True)

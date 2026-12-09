@@ -1,4 +1,4 @@
-"""QrSignInDialog — approve a Riot QR sign-in for one account.
+"""QrSignInDialog - approve a Riot QR sign-in for one account.
 
 The QR can be pasted as a link, pasted as a screenshot, or loaded from an image
 file. Approval runs on a worker thread so the window stays responsive.
@@ -17,13 +17,12 @@ from PyQt6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
-    QVBoxLayout,
 )
 
 from core.account_manager import AccountManager
 from core.errors import CaptureError, SessionExpiredError
 
-from .theme import dialog_buttons, primary_button, set_role
+from .theme import dialog_buttons, dialog_layout, primary_button, set_role
 
 
 NO_DECODER = (
@@ -65,8 +64,7 @@ class QrSignInDialog(QDialog):
         self.setModal(True)
         self.setMinimumWidth(420)
 
-        layout = QVBoxLayout(self)
-        layout.setSpacing(10)
+        layout = dialog_layout(self)
 
         intro = QLabel(
             "On the Riot sign-in screen, choose to sign in with a QR code. "

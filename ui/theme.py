@@ -11,9 +11,20 @@ from pathlib import Path
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QFont, QFontDatabase, QPixmap
-from PyQt6.QtWidgets import QApplication, QDialogButtonBox, QPushButton
+from PyQt6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QDialogButtonBox,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+)
 
 APP_NAME = "Riot MFA Manager"
+
+# One rhythm for every dialog: 20px edges, 12px between blocks.
+DIALOG_MARGIN = 20
+DIALOG_SPACING = 12
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 FONT_FAMILY = "Inter"
@@ -329,3 +340,41 @@ def dialog_buttons(primary: QPushButton) -> QDialogButtonBox:
     box.button(QDialogButtonBox.StandardButton.Cancel).setAutoDefault(False)
     box.addButton(primary, QDialogButtonBox.ButtonRole.AcceptRole)
     return box
+
+
+def dialog_layout(dialog: QDialog) -> QVBoxLayout:
+    """The standard dialog layout, so every dialog has the same edges and gaps."""
+    layout = QVBoxLayout(dialog)
+    layout.setContentsMargins(DIALOG_MARGIN, DIALOG_MARGIN, DIALOG_MARGIN, DIALOG_MARGIN)
+    layout.setSpacing(DIALOG_SPACING)
+    return layout
+
+
+class ConfirmDialog(QDialog):
+    """A two-button question in the app's style: Cancel and one action."""
+
+    def __init__(self, title: str, heading: str, body: str, action: str, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.setModal(True)
+        self.setFixedWidth(360)
+        layout = dialog_layout(self)
+        head = QLabel(heading)
+        head.setObjectName("heading")
+        head.setWordWrap(True)
+        text = QLabel(body)
+        text.setObjectName("muted")
+        text.setWordWrap(True)
+        layout.addWidget(head)
+        layout.addWidget(text)
+        layout.addSpacing(DIALOG_SPACING // 2)
+        self.action_button = primary_button(action)
+        buttons = dialog_buttons(self.action_button)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+
+def confirm(parent, title: str, heading: str, body: str, action: str) -> bool:
+    """Ask a yes/no question; True if the user chose the action."""
+    return ConfirmDialog(title, heading, body, action, parent).exec() == QDialog.DialogCode.Accepted

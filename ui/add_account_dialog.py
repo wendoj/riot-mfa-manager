@@ -1,4 +1,4 @@
-"""AddRiotAccountDialog — one-step Riot capture with the terms notice inline.
+"""AddRiotAccountDialog - one-step Riot capture with the terms notice inline.
 
 Browser automation runs on a QThread worker so the UI never freezes; the adapter
 code never calls Qt directly (it runs inside the runner on the worker).
@@ -13,14 +13,13 @@ from PyQt6.QtWidgets import (
     QLabel,
     QLineEdit,
     QProgressBar,
-    QVBoxLayout,
 )
 
 from core.account_manager import RIOT_ADAPTER, AccountManager
 from core.errors import CaptureError
 from core.settings import Settings
 
-from .theme import dialog_buttons, primary_button, set_role
+from .theme import dialog_buttons, dialog_layout, primary_button, set_role
 
 TOS_TEXT = (
     "Automating Riot's sign-in may break Riot's Terms of Service and could get "
@@ -61,9 +60,7 @@ class AddRiotAccountDialog(QDialog):
         self.setModal(True)
         self.setMinimumWidth(400)
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 18, 20, 16)
-        layout.setSpacing(10)
+        layout = dialog_layout(self)
 
         steps = QLabel(
             "<ol style='margin-left:-20px'>"

@@ -22,7 +22,7 @@ from PyQt6.QtWidgets import (
 from core.account_manager import MIN_TRANSFER_PASSWORD, AccountManager
 from core.errors import ImportError_
 
-from .theme import dialog_buttons, primary_button, set_role
+from .theme import dialog_buttons, dialog_layout, primary_button, set_role
 
 FILE_FILTER = "Riot MFA Manager accounts (*.rmfa);;All files (*)"
 DEFAULT_FILE_NAME = "riot-mfa-accounts.rmfa"
@@ -42,9 +42,7 @@ class _TransferDialog(QDialog):
         self.setModal(True)
         self.setMinimumWidth(400)
 
-        self._layout = QVBoxLayout(self)
-        self._layout.setContentsMargins(20, 18, 20, 16)
-        self._layout.setSpacing(10)
+        self._layout = dialog_layout(self)
 
         text = QLabel(intro)
         text.setWordWrap(True)

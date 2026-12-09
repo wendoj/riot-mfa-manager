@@ -65,6 +65,8 @@ _SHARD_FOR_REGION = {
     "ap": "ap",
     "kr": "kr",
 }
+# Every shard, so a mis-detected region still finds the account's rank.
+ALL_SHARDS = ("eu", "na", "ap", "kr")
 
 _version_cache: str | None = None
 
@@ -200,31 +202,44 @@ def fetch_rank(sso_cookies: dict) -> RankInfo | None:  # pragma: no cover - netw
         if not entitlements:
             return None
 
-        region = "na"
+        region = ""
         if id_token:
             geo = session.put(
                 GEO_URL,
                 json={"id_token": id_token},
-                headers={"Content-Type": "application/json"},
+                headers={
+                    "Authorization": f"Bearer {id_token}",
+                    "Content-Type": "application/json",
+                },
                 timeout=20,
             )
             if geo.ok:
                 affinities = decode_jwt_payload(geo.text).get("affinities") or {}
-                region = affinities.get("live") or region
+                region = affinities.get("live") or ""
 
-        shard = shard_for_region(region)
-        mmr = session.get(
-            f"https://pd.{shard}.a.pvp.net/mmr/v1/players/{puuid}",
-            headers={
-                "Authorization": f"Bearer {access_token}",
-                "X-Riot-Entitlements-JWT": entitlements,
-                "X-Riot-ClientPlatform": client_platform(),
-                "X-Riot-ClientVersion": _client_version(session),
-            },
-            timeout=20,
-        )
-        mmr.raise_for_status()
-        tier, rr = parse_mmr(mmr.json())
-        return RankInfo(tier=tier, tier_name=tier_name(tier), rr=rr)
+        headers = {
+            "Authorization": f"Bearer {access_token}",
+            "X-Riot-Entitlements-JWT": entitlements,
+            "X-Riot-ClientPlatform": client_platform(),
+            "X-Riot-ClientVersion": _client_version(session),
+        }
+        # Try the detected shard first, then the rest; keep the highest tier found.
+        primary = shard_for_region(region)
+        shards = [primary] + [s for s in ALL_SHARDS if s != primary]
+        best_tier, best_rr = 0, 0
+        for shard in shards:
+            mmr = session.get(
+                f"https://pd.{shard}.a.pvp.net/mmr/v1/players/{puuid}",
+                headers=headers,
+                timeout=20,
+            )
+            if not mmr.ok:
+                continue
+            tier, rr = parse_mmr(mmr.json())
+            if tier > best_tier:
+                best_tier, best_rr = tier, rr
+            if region and shard == primary and tier > 0:
+                break  # trusted region gave a rank; no need to probe others
+        return RankInfo(tier=best_tier, tier_name=tier_name(best_tier), rr=best_rr)
     except Exception:
         return None

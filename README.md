@@ -28,8 +28,14 @@ Get the latest version from the
 
 - **Windows:** download `RiotMFAManager.exe` and run it.
 - **macOS:** download `RiotMFAManager-macOS.zip`, unzip it, and open
-  `RiotMFAManager.app`. Apple hasn't notarized the app, so the first time you
-  open it, right-click it and choose **Open**.
+  `RiotMFAManager.app`. Apple hasn't notarized the app, so macOS blocks it the
+  first time. To allow it:
+  1. Open the app once and close the warning.
+  2. Open **System Settings → Privacy & Security**.
+  3. Scroll to **Security**, find the message about `RiotMFAManager`, and click
+     **Open Anyway**.
+  4. Confirm with your password or Touch ID. After this, the app opens
+     normally.
 
 To sign in to Riot, the app uses Microsoft Edge on Windows and Google Chrome on
 macOS. On a Mac without Chrome, the app downloads a browser during your first

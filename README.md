@@ -30,14 +30,20 @@ without Chrome, it downloads a browser the first time you add an account.
 
 On the Riot account, turn email 2FA **on** and Riot Mobile 2FA **off**. Then
 click **Add Riot account** and sign in to Riot in the window that opens. The
-account shows up with its code when you finish.
+account shows up with its code when you finish, with its Valorant rank next to
+it. Click a row to copy its code.
 
-To remove an account, click **⋯** on its card. Turn off Riot Mobile 2FA in your
-Riot settings first, or you'll lose access to its codes.
+An account that says **Sign in again to see rank** was added without a Riot
+sign-in, so the app has no session to read its rank with. Remove it and add it
+again with **Add Riot account**.
+
+To rename or remove an account, right-click its row (or hover and click **⋯**).
+Turn off Riot Mobile 2FA in your Riot settings first, or you'll lose access to
+its codes.
 
 ## Use your accounts on another computer
 
-Click **⋯** next to **Add account**, choose **Export accounts…**, pick a
+Click **⋯** at the top right, choose **Export accounts…**, pick a
 password, and save the file. Copy it to the other computer, then choose
 **Import accounts…** there (or **Import from another computer** if it has no
 accounts yet) and enter the same password. Accounts already on that computer
@@ -56,4 +62,7 @@ Use it only on accounts you own.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Rank icons are Riot Games' artwork, taken from the
+[VALORANT wiki](https://wiki.playvalorant.com/en-us/Category:Rank_Images) and
+used under Riot's fan content policy. The bundled [Inter](https://rsms.me/inter/)
+font is under the SIL Open Font License (`ui/assets/fonts/OFL.txt`).

@@ -4,7 +4,7 @@ Get your Riot Mobile 2FA codes on your computer instead of your phone. Built for
 players with more than one Riot account: every code sits in one window, a click
 away.
 
-![Riot MFA Manager showing codes for three accounts](docs/screenshot.png)
+![Riot MFA Manager showing three accounts with their codes and Valorant ranks](docs/screenshot.png)
 
 - Sign in to Riot once and the app sets up Riot Mobile 2FA for you.
 - Click a code to copy it. Your clipboard clears after 20 seconds.

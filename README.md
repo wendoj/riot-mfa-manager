@@ -1,6 +1,6 @@
 # Riot MFA Manager
 
-Manage all your Riot Mobile 2FA codes on your computer.
+Manage all your Riot Mobile 2FA codes from your computer.
 
 ![Riot MFA Manager showing three accounts with their codes and Valorant ranks](docs/screenshot.png)
 
@@ -17,6 +17,9 @@ Manage all your Riot Mobile 2FA codes on your computer.
 1. Click **+** (or **Add Riot account**).
 2. Sign in to Riot in the window that opens.
 3. Done. The account appears with its code and Valorant rank.
+
+> When you sign in to Riot Games, Riot may say it sent a request to your mobile
+> device. Click **Enter code instead** and type the code shown in the app.
 
 ## Remove an account
 

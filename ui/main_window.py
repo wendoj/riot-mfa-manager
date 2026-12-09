@@ -36,7 +36,6 @@ from core.settings import Settings
 from .theme import APP_NAME, code_font, colors, primary_button, set_role
 
 SEARCH_THRESHOLD = 4
-URGENT_SECONDS = 5
 WINDOW_WIDTH = 360
 MAX_VISIBLE_CARDS = 4
 CARD_GAP = 10
@@ -255,7 +254,7 @@ class MainWindow(QMainWindow):
         timeout = self._settings.clipboard_clear_seconds
         card = self._cards.get(account_id)
         if card is not None:
-            card.show_copied(timeout)
+            card.show_copied()
         if self._clipboard_clear_timer is not None:
             self._clipboard_clear_timer.stop()
         self._clipboard_clear_timer = QTimer(self)
@@ -301,7 +300,7 @@ class _CountdownRing(QWidget):
         painter.drawEllipse(rect)
 
         fraction = max(0.0, min(1.0, self._remaining / self._period))
-        pen.setColor(QColor(c["urgent"] if self._remaining <= URGENT_SECONDS else c["text"]))
+        pen.setColor(QColor(c["text"]))
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         painter.setPen(pen)
         painter.drawArc(rect, 90 * 16, int(fraction * 360 * 16))
@@ -324,7 +323,6 @@ class _AccountCard(QFrame):
         self.setToolTip("Click to copy")
         self.setAccessibleName(f"{view.meta.label}: copy sign-in code")
         self._on_copy = on_copy
-        self._urgent: bool | None = None
         self._last_code = ""
 
         layout = QVBoxLayout(self)
@@ -397,16 +395,10 @@ class _AccountCard(QFrame):
             self._last_code = code
             self._code.setText(_group(code))
         self._ring.set_remaining(seconds_remaining)
-        urgent = seconds_remaining <= URGENT_SECONDS
-        if urgent != self._urgent:
-            self._urgent = urgent
-            self._code.setProperty("urgent", urgent)
-            self._code.style().unpolish(self._code)
-            self._code.style().polish(self._code)
 
-    def show_copied(self, clears_in: int) -> None:
-        self._hint.setText(f"Copied ✓  Clears in {clears_in}s")
-        set_role(self._hint, "success")
+    def show_copied(self) -> None:
+        self._hint.setText("Copied")
+        set_role(self._hint, "copied")
         self._copied_reset.start(2500)
 
     def _reset_hint(self) -> None:

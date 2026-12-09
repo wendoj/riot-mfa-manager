@@ -27,7 +27,6 @@ DARK = {
     "button_hover": "#343439",
     "track": "#2e2e32",
     "selection": "#3a3a40",
-    "urgent": "#f5a524",
     "error": "#f87171",
     "success": "#4ade80",
 }
@@ -58,6 +57,9 @@ QLabel#muted {{
 }}
 QLabel#error {{
     color: {c['error']};
+}}
+QLabel#copied {{
+    color: {c['text']};
 }}
 QLabel#success {{
     color: {c['success']};
@@ -163,9 +165,6 @@ QLabel#code {{
 }}
 QLabel#name {{
     font-weight: 600;
-}}
-QLabel#code[urgent="true"] {{
-    color: {c['urgent']};
 }}
 QToolButton#more {{
     background: transparent;

@@ -29,7 +29,7 @@ python -m app.main
    usual (the app never sees your password). The account appears when you're
    done. Email 2FA must be on and Riot Mobile 2FA must be off beforehand.
 2. Click a card to copy its code (or Tab to it and press Enter). The ring shows
-   when the code changes, and the code turns amber in its last 5 seconds.
+   when the code changes.
 3. **QR sign-in** approves a Riot "sign in with QR code" request. Paste
    a screenshot of the QR or open an image of it. This uses the saved Riot
    session, so no new login is needed.

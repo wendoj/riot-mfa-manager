@@ -181,6 +181,22 @@ class AccountManager:
             raise ValueError("Label must not be empty.")
         self._vault.update_meta(account_id, label.strip(), (issuer or "").strip())
 
+    def can_turn_off_mfa(self) -> bool:
+        """True when a runner can turn off Riot Mobile 2FA on Riot's side."""
+        return self._runner is not None and hasattr(self._runner, "turn_off_mfa")
+
+    def turn_off_mfa(self, account_id: str, progress=lambda _msg: None) -> bool:
+        """Turn off this account's Riot Mobile 2FA at Riot. Does network I/O.
+
+        Returns True if it was on and is now off, False if it was already off.
+        Raises CaptureError on failure; the account is left in the vault either way.
+        """
+        if not self.can_turn_off_mfa():
+            raise RuntimeError("No adapter runner configured.")
+        self._meta(account_id)  # raises KeyError for an unknown account
+        session = self._vault.get_session(account_id)
+        return self._runner.turn_off_mfa(session, progress)
+
     def delete(self, account_id: str) -> None:
         self._vault.delete_account(account_id)
 

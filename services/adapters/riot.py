@@ -1,4 +1,4 @@
-"""RiotAdapter — capture a Riot Mobile MFA TOTP secret and support QR sign-in.
+"""RiotAdapter - capture a Riot Mobile MFA TOTP secret and support QR sign-in.
 
 How it works (mirrors Riot's own mobile 2FA enrolment):
 
@@ -158,6 +158,41 @@ class RiotAdapter:
             issuer="Riot Games",
         )
 
+    def turn_off_riot_mobile(self, ctx, session: SessionData | None) -> bool:  # pragma: no cover
+        """Turn off Riot Mobile 2FA on the account, for when it's removed from the app.
+
+        The stored SSO cookies are loaded into the browser first, so Riot usually
+        signs straight in; if they've expired the user signs in in the window.
+        Returns True if the factor was on and is now off, False if it was already
+        off. Raises CaptureError if Riot refuses.
+        """
+        sso = ((session.blob or {}).get("sso") if session else None) or {}
+        if sso:
+            try:
+                ctx.page.context.add_cookies(_sso_browser_cookies(sso))
+            except Exception:
+                pass  # fall back to a normal sign-in in the window
+
+        page_tokens: list[str] = []
+        ctx.page.on("request", lambda request: _record_csrf(request, page_tokens))
+        ctx.page.goto(ACCOUNT_HOME, wait_until="commit")
+        account_cookies, _, cookie_csrf = self._wait_for_session(
+            ctx, outcome="2FA was not turned off"
+        )
+        for name, value in account_cookies.items():
+            ctx.http.cookies.set(name, value, domain=ACCOUNT_HOST)
+
+        factors = self._get_json(ctx, MFA_FACTORS_URL, cookie_csrf)
+        if not _factor_enabled(factors, "riotmobile"):
+            return False
+
+        self._let_page_settle(ctx, page_tokens)
+        candidates = _unique(page_tokens + [_meta_csrf(ctx.page), cookie_csrf])
+        resp, _ = self._send(ctx, "delete", RIOTMOBILE_FACTOR_URL, candidates)
+        if resp is None or resp.status_code >= 400:
+            raise CaptureError(_turn_off_failure_message(resp))
+        return True
+
     def _send(self, ctx, method, url, candidates, data=None):  # pragma: no cover
         """Call the account API from the browser, trying each CSRF token until one is accepted."""
         resp = None
@@ -194,13 +229,13 @@ class RiotAdapter:
                 return params
         raise CaptureError(_verify_failure_message(last))
 
-    def _wait_for_session(self, ctx):  # pragma: no cover
+    def _wait_for_session(self, ctx, outcome: str = "nothing was stored"):  # pragma: no cover
         """Poll the browser cookie jar until the RSO session is live."""
         deadline = time.time() + self._login_timeout
         while time.time() < deadline:
             time.sleep(1.5)
             if ctx.page.is_closed():
-                raise CaptureError("The sign-in window was closed; nothing was stored.")
+                raise CaptureError(f"The sign-in window was closed; {outcome}.")
             try:
                 cookies = ctx.page.context.cookies()
             except Exception:
@@ -210,7 +245,7 @@ class RiotAdapter:
             if auth.get("ssid") and account.get("a12l-csrf-prod"):
                 sso = {k: auth[k] for k in SSO_COOKIE_NAMES if auth.get(k)}
                 return account, sso, account["a12l-csrf-prod"]
-        raise CaptureError("Login did not complete in time; nothing was stored.")
+        raise CaptureError(f"Login did not complete in time; {outcome}.")
 
     def _let_page_settle(self, ctx, page_tokens: list[str]) -> None:  # pragma: no cover
         """Give Riot's page time to make its own API calls so its CSRF token is seen."""
@@ -479,6 +514,37 @@ def _factor_enabled(factors, name: str) -> bool:
 
 def _email_mfa_enabled(factors) -> bool:
     return _factor_enabled(factors, "email")
+
+
+def _sso_browser_cookies(sso: dict) -> list[dict]:
+    """Stored SSO cookies in the shape the browser's add_cookies() takes."""
+    return [
+        {
+            "name": name,
+            "value": value,
+            "domain": AUTH_HOST,
+            "path": "/",
+            "secure": True,
+            "httpOnly": True,
+            "sameSite": "None",
+        }
+        for name, value in sso.items()
+        if name in SSO_COOKIE_NAMES and value
+    ]
+
+
+def _turn_off_failure_message(resp) -> str:
+    """Explain why Riot Mobile 2FA couldn't be turned off when removing an account."""
+    if resp is None:
+        return "Riot didn't answer the request to turn off Riot Mobile 2FA. Try again."
+    reason = _error_details(resp)
+    if resp.status_code in (401, 403):
+        hint = "Riot wants a fresh sign-in before turning off Riot Mobile 2FA. Try again and sign in in the window."
+    elif resp.status_code == 429:
+        hint = "Riot is rate-limiting requests. Wait a few minutes and try again."
+    else:
+        hint = "Riot refused to turn off Riot Mobile 2FA."
+    return f"{hint} (HTTP {resp.status_code}, {reason})."
 
 
 def _domain_matches(cookie_domain: str, host: str) -> bool:

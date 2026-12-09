@@ -44,6 +44,17 @@ class AdapterRunner(Protocol):
         """
         ...
 
+    def turn_off_mfa(
+        self, session: SessionData | None, progress: Callable[[str], None]
+    ) -> bool:
+        """Turn off the account's Riot Mobile 2FA on Riot's side.
+
+        Uses the stored session when there is one; otherwise the user signs in.
+        Returns True if it was on and is now off, False if it was already off.
+        Raises CaptureError when Riot refuses or the window is closed.
+        """
+        ...
+
     def fetch_rank(self, session: SessionData) -> RankInfo | None:
         """Best-effort competitive rank for the account, or None.
 

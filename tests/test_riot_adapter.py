@@ -182,3 +182,14 @@ def test_enable_failure_mentions_email_only_when_it_is_off():
     resp = _Resp(400, {"errorCode": "invalid_state"})
     assert "email 2FA" in riot._enable_failure_message(resp, email_on=False)
     assert "email 2FA" not in riot._enable_failure_message(resp, email_on=True)
+
+
+def test_sso_browser_cookies_keeps_only_sso_names():
+    cookies = riot._sso_browser_cookies({"ssid": "a", "clid": "b", "other": "x", "sub": ""})
+    assert {c["name"] for c in cookies} == {"ssid", "clid"}
+    assert all(c["domain"] == riot.AUTH_HOST and c["secure"] for c in cookies)
+
+
+def test_turn_off_failure_message_hides_body():
+    msg = riot._turn_off_failure_message(_Resp(403, {"errorCode": "reauth", "secret": "S"}))
+    assert "fresh sign-in" in msg and "secret" not in msg

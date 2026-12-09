@@ -69,6 +69,32 @@ class BrowserAdapterRunner:
             issuer=result.issuer,
         )
 
+    def turn_off_mfa(
+        self, session: SessionData | None, progress: Callable[[str], None]
+    ) -> bool:
+        """Turn off Riot Mobile 2FA in a browser window; True if it was on."""
+        adapter_name = session.adapter_name if session else "riot"
+        try:
+            adapter = self._registry.get(adapter_name)
+        except KeyError as exc:
+            raise CaptureError("Turning off 2FA isn't available for this account.") from exc
+        turn_off = getattr(adapter, "turn_off_riot_mobile", None)
+        if turn_off is None:
+            raise CaptureError("Turning off 2FA isn't available for this account.")
+        try:
+            channel = prepare_browser(progress)
+            progress("Opening Riot…")
+            with BrowserController(headless=self._headless, channel=channel) as controller:
+                ctx = controller.new_context()
+                progress("Turning off Riot Mobile 2FA. Sign in if the window asks you to.")
+                return bool(turn_off(ctx, session))
+        except BrowserRuntimeMissing as exc:
+            raise CaptureError(str(exc)) from exc
+        except CaptureError:
+            raise
+        except Exception as exc:
+            raise CaptureError("Couldn't reach Riot to turn off 2FA. Try again.") from exc
+
     def fetch_rank(self, session: SessionData):
         """Best-effort Valorant rank from the stored SSO cookies; None on failure."""
         try:

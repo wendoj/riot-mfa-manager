@@ -41,6 +41,12 @@ class FakeRunner:
         self.qr_payload = payload
         return SessionData(adapter_name=session.adapter_name, blob={"token": "rotated"})
 
+    def turn_off_mfa(self, session, progress):
+        self.turned_off_with = session
+        if self._error is not None:
+            raise self._error
+        return True
+
 
 def test_add_manual_and_list(manager):
     account_id = manager.add_manual("Work", "ACME", SECRET)
@@ -224,3 +230,29 @@ def test_import_rejects_non_export_file(tmp_path):
     mgr = AccountManager(Vault.create(tmp_path / "a.json", bytes(range(32))))
     with pytest.raises(ImportError_):
         mgr.import_accounts(junk, "whatever-pw")
+
+
+def test_turn_off_mfa_passes_the_stored_session_and_keeps_the_account(tmp_path):
+    vault = Vault.create(tmp_path / "vault.json", KEY)
+    runner = FakeRunner()
+    mgr = AccountManager(vault, runner)
+    account_id = mgr.add_manual("Main", "Riot Games", SECRET)
+    assert mgr.can_turn_off_mfa()
+    assert mgr.turn_off_mfa(account_id) is True
+    assert runner.turned_off_with is None  # manual account: the user signs in
+    assert len(mgr.accounts()) == 1
+
+
+def test_turn_off_mfa_failure_leaves_the_account(tmp_path):
+    from core.errors import CaptureError
+
+    vault = Vault.create(tmp_path / "vault.json", KEY)
+    mgr = AccountManager(vault, FakeRunner(error=CaptureError("Riot refused")))
+    account_id = mgr.add_manual("Main", "Riot Games", SECRET)
+    with pytest.raises(CaptureError):
+        mgr.turn_off_mfa(account_id)
+    assert len(mgr.accounts()) == 1
+
+
+def test_cannot_turn_off_mfa_without_a_runner(manager):
+    assert not manager.can_turn_off_mfa()

@@ -18,10 +18,6 @@ Manage all your Riot Mobile 2FA codes on your computer.
 2. Sign in to Riot in the window that opens.
 3. Done. The account appears with its code and Valorant rank.
 
-## Use a code
-
-Click an account to copy its code. The clipboard clears after 20 seconds.
-
 ## Remove an account
 
 1. Right-click the account and choose **Remove…**.
@@ -36,9 +32,15 @@ Click an account to copy its code. The clipboard clears after 20 seconds.
 
 ## Disclaimer
 
-Not affiliated with Riot Games. Automating Riot's sign-in may break Riot's Terms
-of Service and could get an account banned. Use it only on accounts you own, at
-your own risk.
+Riot MFA Manager isn't endorsed by Riot Games and doesn't reflect the views or
+opinions of Riot Games or anyone officially involved in producing or managing
+Riot Games properties. Riot Games, VALORANT and all associated properties are
+trademarks or registered trademarks of Riot Games, Inc.
+
+This app signs in to Riot for you and changes your 2FA settings. That may break
+Riot's Terms of Service and could get an account locked or banned. Use it only
+on accounts you own, at your own risk. The app is provided "as is", without
+warranty of any kind, as the [MIT License](LICENSE) states.
 
 ## License
 

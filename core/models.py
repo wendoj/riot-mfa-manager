@@ -30,6 +30,21 @@ class SessionData:
     blob: dict
 
 
+@dataclass(frozen=True)
+class RankInfo:
+    """A player's current competitive standing, for display only."""
+
+    tier: int  # Riot's tier number (0 = Unranked)
+    tier_name: str  # e.g. "Gold 2", "Radiant", "Unranked"
+    rr: int = 0  # ranked rating within the tier, 0..100
+
+    def label(self) -> str:
+        """One short line for the card, e.g. 'Gold 2 · 45 RR'."""
+        if self.tier <= 0:
+            return self.tier_name
+        return f"{self.tier_name} · {self.rr} RR"
+
+
 @dataclass
 class Account:
     """Metadata plus the plaintext secret; only exists in memory."""

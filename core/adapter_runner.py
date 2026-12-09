@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Protocol
 
-from .models import SessionData
+from .models import RankInfo, SessionData
 from .totp import TotpParams
 
 
@@ -41,5 +41,12 @@ class AdapterRunner(Protocol):
 
         Raises SessionExpiredError when the session is no longer valid and
         CaptureError for any other user-actionable failure.
+        """
+        ...
+
+    def fetch_rank(self, session: SessionData) -> RankInfo | None:
+        """Best-effort competitive rank for the account, or None.
+
+        Display only; never raises, so a rank that can't load is simply absent.
         """
         ...

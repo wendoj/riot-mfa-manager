@@ -137,6 +137,24 @@ class AccountManager:
         meta = self._meta(account_id)
         self._vault.update_meta(account_id, label.strip(), meta.issuer)
 
+    def get_rank(self, account_id: str):
+        """Best-effort competitive rank (RankInfo) for the account, or None.
+
+        Does network I/O; call it off the UI thread. Never raises.
+        """
+        if self._runner is None:
+            return None
+        fetch = getattr(self._runner, "fetch_rank", None)
+        if fetch is None:
+            return None
+        session = self._vault.get_session(account_id)
+        if session is None:
+            return None
+        try:
+            return fetch(session)
+        except Exception:
+            return None
+
     def supports_qr(self, account_id: str) -> bool:
         """True when the account has a stored session that QR sign-in can use."""
         return self._runner is not None and self._vault.get_session(account_id) is not None

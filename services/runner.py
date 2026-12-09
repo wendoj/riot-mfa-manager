@@ -69,6 +69,16 @@ class BrowserAdapterRunner:
             issuer=result.issuer,
         )
 
+    def fetch_rank(self, session: SessionData):
+        """Best-effort Valorant rank from the stored SSO cookies; None on failure."""
+        try:
+            from .valorant_rank import fetch_rank
+
+            sso = (session.blob or {}).get("sso") or {}
+            return fetch_rank(sso)
+        except Exception:
+            return None
+
     def qr_sign_in(self, session: SessionData, payload: str) -> SessionData:
         from .optional_ops import OptionalOps, ReAuthRequired
 

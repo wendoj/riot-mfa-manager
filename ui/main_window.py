@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 from typing import Callable
 
-from PyQt6.QtCore import QRectF, Qt, QTimer
+from PyQt6.QtCore import QRectF, Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QKeySequence, QPainter, QPen, QShortcut
 from PyQt6.QtWidgets import (
     QApplication,
@@ -54,6 +54,9 @@ class MainWindow(QMainWindow):
         self._clipboard_clear_timer: QTimer | None = None
         self._copied_value: str | None = None
         self._cards: dict[str, _AccountCard] = {}
+        self._ranks: dict[str, str] = {}
+        self._rank_attempted: set[str] = set()
+        self._rank_worker: _RankWorker | None = None
         self.setWindowTitle(APP_NAME)
         self.setFixedWidth(WINDOW_WIDTH)
 
@@ -181,11 +184,40 @@ class MainWindow(QMainWindow):
                 on_rename=lambda aid=account_id: self._rename(aid),
                 on_remove=lambda aid=account_id: self._remove(aid),
             )
+            if account_id in self._ranks:
+                card.set_rank(self._ranks[account_id])
             self._cards[account_id] = card
             self._card_layout.addWidget(card)
         self._card_layout.addStretch(1)
         self._tick()
         self._fit_to_content()
+        self._load_ranks()
+
+    def _load_ranks(self) -> None:
+        """Fetch ranks in the background for accounts not yet tried."""
+        if self._rank_worker is not None and self._rank_worker.isRunning():
+            return
+        pending = [
+            account_id
+            for account_id in self._cards
+            if account_id not in self._rank_attempted
+            and self._manager.supports_qr(account_id)
+        ]
+        if not pending:
+            return
+        self._rank_attempted.update(pending)
+        self._rank_worker = _RankWorker(self._manager, pending)
+        self._rank_worker.loaded.connect(self._on_rank_loaded)
+        self._rank_worker.start()
+
+    def _on_rank_loaded(self, account_id: str, label: str) -> None:
+        if not label:
+            return
+        self._ranks[account_id] = label
+        card = self._cards.get(account_id)
+        if card is not None:
+            card.set_rank(label)
+            self._fit_to_content()
 
     def _fit_to_content(self) -> None:
         cards = list(self._cards.values())
@@ -329,6 +361,26 @@ class MainWindow(QMainWindow):
         QApplication.quit()
 
 
+class _RankWorker(QThread):
+    """Fetches each account's rank off the UI thread, emitting results as they land."""
+
+    loaded = pyqtSignal(str, str)
+
+    def __init__(self, manager: AccountManager, account_ids: list[str]):
+        super().__init__()
+        self._manager = manager
+        self._account_ids = list(account_ids)
+
+    def run(self) -> None:
+        for account_id in self._account_ids:
+            try:
+                rank = self._manager.get_rank(account_id)
+            except Exception:
+                rank = None
+            if rank is not None:
+                self.loaded.emit(account_id, rank.label())
+
+
 class _CountdownRing(QWidget):
     """A thin ring that empties as the code's period runs out, seconds in the middle."""
 
@@ -388,6 +440,10 @@ class _AccountCard(QFrame):
         name = QLabel(view.meta.label)
         name.setTextFormat(Qt.TextFormat.PlainText)
         name.setObjectName("name")
+        self._rank = QLabel("")
+        self._rank.setObjectName("rank")
+        self._rank.setTextFormat(Qt.TextFormat.PlainText)
+        self._rank.setVisible(False)
         more = QToolButton()
         more.setObjectName("more")
         more.setText("⋯")
@@ -401,6 +457,8 @@ class _AccountCard(QFrame):
         menu.addAction("Remove…", on_remove)
         more.setMenu(menu)
         top.addWidget(name, 1)
+        top.addWidget(self._rank)
+        top.addSpacing(6)
         top.addWidget(more)
         layout.addLayout(top)
 
@@ -450,6 +508,10 @@ class _AccountCard(QFrame):
             self._last_code = code
             self._code.setText(_group(code))
         self._ring.set_remaining(seconds_remaining)
+
+    def set_rank(self, text: str) -> None:
+        self._rank.setText(text)
+        self._rank.setVisible(bool(text))
 
     def show_copied(self) -> None:
         self._hint.setText("Copied")

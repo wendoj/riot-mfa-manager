@@ -55,6 +55,12 @@ QLabel#heading {{
 QLabel#muted {{
     color: {c['muted']};
 }}
+QLabel#rank {{
+    color: {c['muted']};
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+}}
 QLabel#error {{
     color: {c['error']};
 }}

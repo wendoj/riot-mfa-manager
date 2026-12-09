@@ -35,6 +35,17 @@ account shows up with its code when you finish.
 To remove an account, click **⋯** on its card. Turn off Riot Mobile 2FA in your
 Riot settings first, or you'll lose access to its codes.
 
+## Use your accounts on another computer
+
+Click **⋯** next to **Add account**, choose **Export accounts…**, pick a
+password, and save the file. Copy it to the other computer, then choose
+**Import accounts…** there (or **Import from another computer** if it has no
+accounts yet) and enter the same password. Accounts already on that computer
+are kept as they are.
+
+Anyone with the file and its password can get your codes, so delete it once
+you've imported it.
+
 ## Disclaimer
 
 Not affiliated with or endorsed by Riot Games. For educational and research use

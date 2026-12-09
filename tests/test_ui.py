@@ -187,3 +187,28 @@ def test_rows_fit_the_window_and_line_up_with_the_header(qtbot, manager):
     assert header_edge <= window.width()
     for row in window._cards.values():
         assert right_edge(row._slot) == header_edge
+
+
+def test_turn_off_dialog_reports_success_and_failure(qtbot):
+    from core.errors import CaptureError
+    from ui.remove_dialog import TurnOffDialog
+
+    class Manager:
+        def __init__(self, error=None):
+            self._error = error
+
+        def turn_off_mfa(self, account_id, progress):
+            progress("Turning off…")
+            if self._error:
+                raise self._error
+            return True
+
+    ok = TurnOffDialog(Manager(), "id")
+    qtbot.addWidget(ok)
+    ok.exec()
+    assert ok.error is None and ok.was_on
+
+    failed = TurnOffDialog(Manager(CaptureError("Riot refused")), "id")
+    qtbot.addWidget(failed)
+    failed.exec()
+    assert failed.error == "Riot refused"

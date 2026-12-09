@@ -1,4 +1,4 @@
-"""MainWindow — a Linear-style list of Riot accounts driven by one shared QTimer.
+"""MainWindow - a list of Riot accounts driven by one shared QTimer.
 
 A header bar holds the title and the window's actions; below it each account is
 one row: rank icon, name and rank, then the live code and a countdown ring.
@@ -347,22 +347,10 @@ class MainWindow(QMainWindow):
         self._rebuild_rows()
 
     def _remove(self, account_id: str) -> None:
+        from .remove_dialog import remove_account
+
         current = {v.meta.id: v.meta for v in self._manager.accounts()}[account_id]
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Icon.Warning)
-        box.setWindowTitle("Remove account")
-        box.setText(f"Remove “{current.label}”?")
-        box.setInformativeText(
-            "If Riot Mobile 2FA is still on for this account, you won't be able to "
-            "get sign-in codes anymore. Turn it off in your Riot account settings "
-            "first."
-        )
-        remove = box.addButton("Remove", QMessageBox.ButtonRole.DestructiveRole)
-        box.addButton(QMessageBox.StandardButton.Cancel)
-        box.setDefaultButton(QMessageBox.StandardButton.Cancel)
-        box.exec()
-        if box.clickedButton() is remove:
-            self._manager.delete(account_id)
+        if remove_account(self._manager, account_id, current.label, self):
             self._ranks.pop(account_id, None)
             self._rank_attempted.discard(account_id)
             self._rebuild_rows()

@@ -22,7 +22,7 @@ def test_declares_capture_and_qr():
 
 def test_params_are_riot_mobile_defaults():
     params = RiotAdapter().PARAMS
-    assert params.algorithm == "SHA1"
+    assert params.algorithm == "SHA256"
     assert params.digits == 6
     assert params.period == 30
 
@@ -145,3 +145,18 @@ def test_browser_headers_drop_user_agent():
     headers = riot._browser_api_headers("tok")
     assert headers["csrf-token"] == "tok"
     assert "user-agent" not in headers
+
+
+def test_verify_accepted_reads_verified_flag():
+    assert riot._verify_accepted(_Resp(200, {"type": "riotmobile", "verified": True}))
+    assert not riot._verify_accepted(_Resp(200, {"verified": False}))
+    assert riot._verify_accepted(_Resp(204, None))  # 2xx, no body
+
+
+def test_verify_failure_message_hides_secret_and_reports_status():
+    msg = riot._verify_failure_message(
+        _Resp(400, {"errorCode": "invalid_otp", "secret": "JBSWY3DPEHPK3PXP"})
+    )
+    assert "HTTP 400" in msg and "invalid_otp" in msg
+    assert "JBSWY3DPEHPK3PXP" not in msg
+    assert "didn't accept" in riot._verify_failure_message(None)

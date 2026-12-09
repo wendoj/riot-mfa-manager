@@ -29,11 +29,13 @@ enabled. This adapter is enabled by default (see ENABLED below).
 
 from __future__ import annotations
 
+import json
 import time
 
 from core.errors import CaptureError
 from core.models import SessionData
 from core.totp import TotpParams
+from core.totp import generate as _totp_generate
 
 from ..adapter import Capability, CaptureResult
 
@@ -50,7 +52,17 @@ AUTH_HOST = "auth.riotgames.com"
 ENABLE_MFA_URL = (
     "https://account.riotgames.com/api/mfa/v2/factors/riotmobile/enable"
 )
+VERIFY_MFA_URL = (
+    "https://account.riotgames.com/api/mfa/v2/factors/riotmobile/verify"
+)
 MFA_FACTORS_URL = "https://account.riotgames.com/api/mfa/v2/factors"
+
+# Riot's enable response carries the secret but no algorithm, and the factor
+# stays verified:false until a generated code is POSTed to .../verify. Riot's
+# own code uses SHA-256 (and a 320-bit secret), so we try that first and fall
+# back to SHA-1, keeping whichever the verify call accepts.
+VERIFY_ALGORITHMS = ("SHA256", "SHA1")
+VERIFY_DEVICE_LABEL = "Riot MFA Manager"
 RSO_AUTHORIZE_URL = "https://auth.riotgames.com/api/v1/authorization"
 RSO_AUTH_HOST = "https://authenticate.riotgames.com"
 
@@ -89,7 +101,7 @@ class RiotAdapter:
     name = "riot"
     capabilities = {Capability.CAPTURE_SECRET, Capability.QR}
 
-    PARAMS = TotpParams(algorithm="SHA1", digits=6, period=30)
+    PARAMS = TotpParams(algorithm="SHA256", digits=6, period=30)
 
     def __init__(self, login_timeout: int = 600) -> None:
         self._login_timeout = login_timeout
@@ -136,16 +148,41 @@ class RiotAdapter:
                 f"(HTTP {resp.status_code}, {_shape(payload)}). Nothing was stored."
             )
 
+        params = self._verify_factor(ctx, csrf, secret)
+
         session = SessionData(
             adapter_name=self.name,
             blob={"sso": sso_cookies, "csrf": csrf},
         )
         return CaptureResult(
             secret_b32=secret,
-            params=self.PARAMS,
+            params=params,
             session=session,
             issuer="Riot Games",
         )
+
+    def _verify_factor(self, ctx, csrf, secret) -> TotpParams:  # pragma: no cover
+        """Activate the factor by POSTing a generated code to .../verify.
+
+        Riot leaves the factor verified:false after enable, so its codes are
+        rejected at sign-in until one is confirmed here. The algorithm isn't in
+        the enable response, so we try SHA-256 then SHA-1 and keep whichever
+        Riot accepts; that algorithm is what the stored account then uses.
+        """
+        last = None
+        for algorithm in VERIFY_ALGORITHMS:
+            params = TotpParams(algorithm=algorithm, digits=6, period=30)
+            code = _totp_generate(secret, params)
+            last = _BrowserResponse(
+                ctx.page.request.post(
+                    VERIFY_MFA_URL,
+                    headers=_browser_api_headers(csrf),
+                    data=json.dumps({"otp": code, "device": VERIFY_DEVICE_LABEL}),
+                )
+            )
+            if last.status_code < 400 and _verify_accepted(last):
+                return params
+        raise CaptureError(_verify_failure_message(last))
 
     def _wait_for_session(self, ctx):  # pragma: no cover
         """Poll the browser cookie jar until the RSO session is live."""
@@ -320,6 +357,44 @@ def _enable_failure_message(resp) -> str:
         hint = "Riot is rate-limiting requests. Wait a few minutes and try again."
     else:
         hint = "Riot refused to turn on Riot Mobile 2FA."
+    return f"{hint} (HTTP {resp.status_code}, {reason}). Nothing was stored."
+
+
+def _verify_accepted(resp) -> bool:
+    """True when Riot's verify call confirms the factor is now active."""
+    try:
+        body = resp.json()
+    except ValueError:
+        return True  # 2xx with no JSON body: treat as accepted.
+    if isinstance(body, dict) and body.get("verified") is False:
+        return False
+    return True
+
+
+def _verify_failure_message(resp) -> str:
+    """Explain a rejected verify call using only Riot's error fields."""
+    if resp is None:
+        return "Riot didn't accept the activation code. Nothing was stored."
+    details = []
+    try:
+        body = resp.json()
+    except ValueError:
+        body = None
+    if isinstance(body, dict):
+        for field in _ERROR_FIELDS:
+            value = body.get(field)
+            if isinstance(value, (str, int)) and str(value).strip():
+                details.append(f"{field}: {str(value)[:80]}")
+    reason = "; ".join(details) or "no details"
+    if resp.status_code in (401, 403):
+        hint = "Riot rejected the sign-in session. Try adding the account again."
+    elif resp.status_code == 429:
+        hint = "Riot is rate-limiting requests. Wait a few minutes and try again."
+    else:
+        hint = (
+            "Riot didn't accept the activation code, so Riot Mobile 2FA wasn't "
+            "turned on."
+        )
     return f"{hint} (HTTP {resp.status_code}, {reason}). Nothing was stored."
 
 

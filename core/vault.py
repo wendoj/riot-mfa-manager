@@ -25,9 +25,7 @@ from .errors import (
 from .models import Account, AccountMeta, SessionData
 
 VERSION = 1
-# A fixed known plaintext encrypted under the key, so unlock can be verified
-# without decrypting account records and without leaking record existence.
-VERIFIER_PLAINTEXT = b"desktop-authenticator-verifier-v1"
+_UNLOCK_VERIFIER_PLAINTEXT = b"desktop-authenticator-verifier-v1"
 
 
 class ConflictPolicy(Enum):
@@ -84,15 +82,13 @@ class Vault:
         self._records = records
         self._key: bytearray | None = None
 
-    # --- lifecycle ---
-
     @classmethod
     def create(cls, path: Path, master_password: str) -> "Vault":
         """Create a brand-new empty vault at `path` and leave it unlocked."""
         path = Path(path)
         kdf = crypto.new_kdf_descriptor(prefer_argon2=True)
         key = crypto.derive_key(master_password, kdf)
-        verifier = crypto.encrypt(key, VERIFIER_PLAINTEXT)
+        verifier = crypto.encrypt(key, _UNLOCK_VERIFIER_PLAINTEXT)
         header = {
             "version": VERSION,
             "kdf": kdf.to_json(),
@@ -118,19 +114,28 @@ class Vault:
         return cls(path, header, records)
 
     def unlock(self, master_password: str) -> None:
-        """Derive the key and verify it. Raises UnlockError on failure (R5.6)."""
+        """Derive the key and verify it. Raises UnlockError on failure."""
         kdf = crypto.KdfDescriptor.from_json(self._header["kdf"])
         try:
             key = crypto.derive_key(master_password, kdf)
-        except Exception as exc:  # KDF misconfiguration, not a password problem
+        except Exception as exc:
             raise UnlockError("Unable to unlock the vault.") from exc
+        self._verify_key(key)
+        self._key = bytearray(key)
+
+    def restore_key(self, key: bytes) -> None:
+        """Re-install a vault key obtained out of band (e.g. a session PIN unwrap)."""
+        self._verify_key(key)
+        self._key = bytearray(key)
+
+    def _verify_key(self, key: bytes) -> None:
+        """Confirm `key` opens this vault without decrypting any account record."""
         try:
             plaintext = crypto.decrypt(key, self._header["verifier"])
         except InvalidTag as exc:
             raise UnlockError("Unable to unlock the vault.") from exc
-        if plaintext != VERIFIER_PLAINTEXT:
+        if plaintext != _UNLOCK_VERIFIER_PLAINTEXT:
             raise UnlockError("Unable to unlock the vault.")
-        self._key = bytearray(key)
 
     def lock(self) -> None:
         """Zero the key in memory."""
@@ -145,8 +150,6 @@ class Vault:
         if self._key is None:
             raise VaultStateError("The vault is locked.")
         return bytes(self._key)
-
-    # --- account access ---
 
     def list_accounts(self) -> list[AccountMeta]:
         """Return metadata for every account (no secrets; no unlock needed)."""
@@ -210,7 +213,7 @@ class Vault:
         self._flush()
 
     def update_meta(self, account_id: str, label: str, issuer: str) -> None:
-        """Change label/issuer only, leaving the stored secret untouched (R1.3)."""
+        """Change label/issuer only, leaving the stored secret untouched."""
         record = self._find(account_id)
         if record is None:
             raise VaultStateError("No such account.")
@@ -219,14 +222,12 @@ class Vault:
         self._flush()
 
     def delete_account(self, account_id: str) -> None:
-        """Remove an account's secret and session from the vault (R1.4)."""
+        """Remove an account's secret and session from the vault."""
         record = self._find(account_id)
         if record is None:
             raise VaultStateError("No such account.")
         self._records.remove(record)
         self._flush()
-
-    # --- persistence ---
 
     def _container(self) -> dict:
         return {
@@ -237,19 +238,16 @@ class Vault:
         }
 
     def _flush(self) -> None:
-        """Atomically write the whole container (NFR 3)."""
+        """Atomically write the whole container."""
         _atomic_write_json(self._path, self._container())
 
-    # --- backup / restore ---
-
     def export_encrypted(self, out: Path, password: str) -> None:
-        """Write a single encrypted backup file protected by `password` (R6.1).
+        """Write a single encrypted backup file protected by `password`.
 
         Secrets are re-encrypted under a key derived from the backup password,
         never written in plaintext.
         """
         key = self._require_unlocked()
-        # Rebuild a plaintext snapshot in memory, then encrypt the whole blob.
         plain_accounts = []
         for record in self._records:
             account_id = record["id"]
@@ -283,7 +281,7 @@ class Vault:
     def import_encrypted(
         self, src: Path, password: str, on_conflict: ConflictPolicy
     ) -> ImportReport:
-        """Restore accounts from an encrypted backup (R6.2–R6.4).
+        """Restore accounts from an encrypted backup.
 
         Leaves the existing vault unchanged on any failure.
         """
@@ -301,7 +299,6 @@ class Vault:
         except (KeyError, ValueError, json.JSONDecodeError) as exc:
             raise ImportError_("Backup file is corrupt.") from exc
 
-        # Apply to a staged copy so a failure midway leaves the vault untouched.
         import copy
 
         staged = copy.deepcopy(self._records)
@@ -340,7 +337,6 @@ class Vault:
                 existing_ids.add(account_id)
                 report.added += 1
 
-        # Commit only after the whole import succeeds.
         self._records = staged
         self._flush()
         return report

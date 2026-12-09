@@ -1,4 +1,4 @@
-"""UnlockDialog — gates all account views until the vault is unlocked (R5.8, R7.2).
+"""UnlockDialog — gates all account views until the vault is unlocked.
 
 Supports master-password unlock and, when a PIN is set in the session, PIN unlock.
 A wrong password/PIN shows a generic failure that never reveals record contents.
@@ -59,8 +59,7 @@ class UnlockDialog(QDialog):
         try:
             if self._use_pin and self._session_pin is not None:
                 key = self._session_pin.unwrap(value)
-                # Re-inject the unwrapped key into the vault.
-                self._vault._key = bytearray(key)  # in-session restore
+                self._vault.restore_key(key)
             else:
                 self._vault.unlock(value)
             self.accept()

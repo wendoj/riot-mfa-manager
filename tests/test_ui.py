@@ -166,3 +166,24 @@ def test_rank_shown_and_not_erased_by_a_failed_refetch(qtbot, manager):
     window._on_rank_loaded(account_id, 0, "")
     assert row._subtitle.text() == "Gold 1 · 20 RR"
     assert row._avatar._pixmap is not None
+
+
+def test_rows_fit_the_window_and_line_up_with_the_header(qtbot, manager):
+    from PyQt6.QtCore import QPoint
+
+    from ui.main_window import MainWindow
+
+    manager.add_manual("a really very long riot id name that keeps going#EUW1", "Riot Games", SECRET)
+    window = MainWindow(manager, Settings())
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+
+    def right_edge(widget):
+        return widget.mapTo(window, QPoint(widget.width(), 0)).x()
+
+    assert window.centralWidget().width() == window.width()
+    header_edge = right_edge(window._more_btn)
+    assert header_edge <= window.width()
+    for row in window._cards.values():
+        assert right_edge(row._slot) == header_edge

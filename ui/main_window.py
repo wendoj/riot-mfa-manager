@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QStackedWidget,
     QToolButton,
     QVBoxLayout,
@@ -265,7 +266,6 @@ class MainWindow(QMainWindow):
         self._pages.setFixedHeight(
             self._scroll.height() if rows else self._pages.widget(0).sizeHint().height()
         )
-        self.centralWidget().adjustSize()
         self.setFixedHeight(self.centralWidget().sizeHint().height())
 
     def _tick(self) -> None:
@@ -444,6 +444,25 @@ def _divider() -> QFrame:
     return line
 
 
+class _ElidedLabel(QLabel):
+    """A one-line label that ends in … instead of widening its row."""
+
+    def __init__(self, text: str):
+        super().__init__()
+        self._full = text
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setToolTip(text)
+        self.setMinimumWidth(1)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setText(text)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        elided = self.fontMetrics().elidedText(self._full, Qt.TextElideMode.ElideRight, self.width())
+        if elided != self.text():
+            self.setText(elided)
+
+
 class _Avatar(QWidget):
     """The account's rank icon, or a quiet circle with its initial when there's none."""
 
@@ -482,9 +501,14 @@ class _Avatar(QWidget):
 
 
 class _CountdownRing(QWidget):
-    """A thin ring that empties as the code's period runs out; amber near the end."""
+    """A thin ring that empties as the code's period runs out; amber near the end.
 
-    SIZE = 16
+    The widget is as big as an icon button so the ring lines up with the header's
+    buttons; the ring itself is drawn at RING px in the middle.
+    """
+
+    SIZE = 26
+    RING = 16
 
     def __init__(self, period: int):
         super().__init__()
@@ -501,7 +525,8 @@ class _CountdownRing(QWidget):
         c = colors()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        rect = QRectF(1.5, 1.5, self.SIZE - 3, self.SIZE - 3)
+        inset = (self.SIZE - self.RING) / 2 + 1.5
+        rect = QRectF(inset, inset, self.RING - 3, self.RING - 3)
 
         pen = QPen(QColor(c["track"]), 2)
         painter.setPen(pen)
@@ -537,7 +562,7 @@ class _AccountRow(QFrame):
         self._menu.addAction("Remove…", on_remove)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(10, 9, 6, 9)
+        layout.setContentsMargins(10, 9, 4, 9)
         layout.setSpacing(10)
 
         self._avatar = _Avatar(view.meta.label)
@@ -545,12 +570,12 @@ class _AccountRow(QFrame):
 
         text = QVBoxLayout()
         text.setSpacing(1)
-        name = QLabel(view.meta.label)
-        name.setTextFormat(Qt.TextFormat.PlainText)
+        name = _ElidedLabel(view.meta.label)
         name.setObjectName("name")
         self._subtitle = QLabel("")
         self._subtitle.setObjectName("tertiary")
         self._subtitle.setTextFormat(Qt.TextFormat.PlainText)
+        self._subtitle.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         text.addWidget(name)
         text.addWidget(self._subtitle)
         layout.addLayout(text, 1)
@@ -559,20 +584,19 @@ class _AccountRow(QFrame):
         self._code.setObjectName("code")
         self._code.setFont(code_font())
         layout.addWidget(self._code)
-        layout.addSpacing(2)
-        self._ring = _CountdownRing(view.meta.period)
-        layout.addWidget(self._ring)
 
+        self._ring = _CountdownRing(view.meta.period)
         self._more = _icon_button("⋯", "More")
         self._more.setAccessibleName(f"More actions for {view.meta.label}")
         self._more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self._more.setMenu(self._menu)
         self._more.setCursor(Qt.CursorShape.ArrowCursor)
-        policy = self._more.sizePolicy()
-        policy.setRetainSizeWhenHidden(True)
-        self._more.setSizePolicy(policy)
-        self._more.setVisible(False)
-        layout.addWidget(self._more)
+        self._slot = QStackedWidget()
+        self._slot.setFixedSize(_CountdownRing.SIZE, _CountdownRing.SIZE)
+        self._slot.addWidget(self._ring)
+        self._slot.addWidget(self._more)
+        layout.addWidget(self._slot)
+        self._menu.aboutToHide.connect(self._sync_hover)
 
         self._copied_reset = QTimer(self)
         self._copied_reset.setSingleShot(True)
@@ -581,13 +605,18 @@ class _AccountRow(QFrame):
         self.update_code(view.code, view.seconds_remaining)
 
     def enterEvent(self, event) -> None:
-        self._more.setVisible(True)
+        self._slot.setCurrentWidget(self._more)
         super().enterEvent(event)
 
     def leaveEvent(self, event) -> None:
         if not self._menu.isVisible():
-            self._more.setVisible(False)
+            self._slot.setCurrentWidget(self._ring)
         super().leaveEvent(event)
+
+    def _sync_hover(self) -> None:
+        QTimer.singleShot(0, lambda: self._slot.setCurrentWidget(
+            self._more if self.underMouse() else self._ring
+        ))
 
     def contextMenuEvent(self, event) -> None:
         self._menu.exec(event.globalPos())

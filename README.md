@@ -28,8 +28,10 @@ without Chrome, it downloads a browser the first time you add an account.
 
 ## Add an account
 
-On the Riot account, turn email 2FA **on** and Riot Mobile 2FA **off**. Then
-click **Add Riot account** and sign in to Riot in the window that opens. The
+Click **Add Riot account** and sign in to Riot in the window that opens. If
+Riot Mobile 2FA is already on for the account, the app turns it off and sets it
+up again for itself, so the Riot Mobile app on your phone stops getting codes
+for that account. The
 account shows up with its code when you finish, with its Valorant rank next to
 it. Click a row to copy its code.
 

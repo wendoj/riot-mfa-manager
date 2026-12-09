@@ -40,8 +40,9 @@ sign-in, so the app has no session to read its rank with. Remove it and add it
 again with **Add Riot account**.
 
 To rename or remove an account, right-click its row (or hover and click **⋯**).
-Turn off Riot Mobile 2FA in your Riot settings first, or you'll lose access to
-its codes.
+**Turn off 2FA and remove** turns off Riot Mobile 2FA on your Riot account
+first, so you can still sign in with the code Riot emails you. A Riot window
+opens for a moment to do it; sign in there if it asks.
 
 ## Use your accounts on another computer
 

@@ -18,9 +18,6 @@ Riot Mobile 2FA codes on your computer, for every Riot account you have.
 2. Sign in to Riot in the window that opens.
 3. Done. The account appears with its code and Valorant rank.
 
-If Riot Mobile 2FA was already on, the app takes it over, and your phone stops
-getting codes for that account.
-
 ## Use a code
 
 Click an account to copy its code. The clipboard clears after 20 seconds.

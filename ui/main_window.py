@@ -89,7 +89,23 @@ class MainWindow(QMainWindow):
         self._add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._add_btn.setToolTip("Add a Riot account (Ctrl+N)")
         self._add_btn.clicked.connect(self._add_account)
-        root.addWidget(self._add_btn)
+        self._more_btn = QToolButton()
+        self._more_btn.setObjectName("more")
+        self._more_btn.setText("⋯")
+        self._more_btn.setToolTip("Move accounts to another computer")
+        self._more_btn.setAccessibleName("More actions")
+        self._more_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        more_menu = QMenu(self._more_btn)
+        more_menu.addAction("Export accounts…", self._export_accounts)
+        more_menu.addAction("Import accounts…", self._import_accounts)
+        self._more_btn.setMenu(more_menu)
+        self._bottom_bar = QWidget()
+        bottom = QHBoxLayout(self._bottom_bar)
+        bottom.setContentsMargins(0, 0, 0, 0)
+        bottom.setSpacing(6)
+        bottom.addWidget(self._add_btn, 1)
+        bottom.addWidget(self._more_btn)
+        root.addWidget(self._bottom_bar)
 
         QShortcut(QKeySequence.StandardKey.New, self, activated=self._add_account)
         QShortcut(QKeySequence.StandardKey.Find, self, activated=self._focus_search)
@@ -123,10 +139,19 @@ class MainWindow(QMainWindow):
         add_row.addStretch(1)
         add_row.addWidget(add)
         add_row.addStretch(1)
+        import_btn = QPushButton("Import from another computer")
+        import_btn.setObjectName("link")
+        import_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        import_btn.clicked.connect(self._import_accounts)
+        import_row = QHBoxLayout()
+        import_row.addStretch(1)
+        import_row.addWidget(import_btn)
+        import_row.addStretch(1)
         layout.addWidget(heading)
         layout.addWidget(body)
         layout.addSpacing(10)
         layout.addLayout(add_row)
+        layout.addLayout(import_row)
         return page
 
     @property
@@ -138,7 +163,7 @@ class MainWindow(QMainWindow):
         total = len(self._manager.accounts())
         self._search.setVisible(total >= SEARCH_THRESHOLD or bool(self._search.text()))
         self._pages.setCurrentIndex(1 if total else 0)
-        self._add_btn.setVisible(bool(total))
+        self._bottom_bar.setVisible(bool(total))
 
         while self._card_layout.count():
             widget = self._card_layout.takeAt(0).widget()
@@ -205,6 +230,36 @@ class MainWindow(QMainWindow):
         if dialog.exec():
             self._search.clear()
             self._rebuild_rows()
+
+    def _export_accounts(self) -> None:
+        from .transfer_dialog import ExportDialog
+
+        dialog = ExportDialog(self._manager, self)
+        if dialog.exec():
+            count = dialog.saved_count
+            QMessageBox.information(
+                self,
+                "Accounts exported",
+                f"Saved {count} account{'s' if count != 1 else ''}. Copy the file to "
+                "your other computer and choose Import accounts there.",
+            )
+
+    def _import_accounts(self) -> None:
+        from .transfer_dialog import ImportDialog, choose_import_file
+
+        path = choose_import_file(self)
+        if path is None:
+            return
+        dialog = ImportDialog(self._manager, path, self)
+        if not dialog.exec():
+            return
+        report = dialog.report
+        message = f"Added {report.added} account{'s' if report.added != 1 else ''}."
+        if report.skipped:
+            message += f" {report.skipped} {'was' if report.skipped == 1 else 'were'} already here."
+        QMessageBox.information(self, "Accounts imported", message)
+        self._search.clear()
+        self._rebuild_rows()
 
     def _approve_qr(self, account_id: str) -> None:
         from .qr_dialog import QrSignInDialog

@@ -135,3 +135,12 @@ def test_card_click_copies_and_window_fits_cards(qtbot, manager):
     qtbot.mouseClick(card, Qt.MouseButton.LeftButton)
     assert QApplication.clipboard().text() == window._copied_value
     window._clear_clipboard()
+
+
+def test_export_import_menu_present(qtbot, manager):
+    from ui.main_window import MainWindow
+
+    window = MainWindow(manager, Settings())
+    qtbot.addWidget(window)
+    labels = [a.text() for a in window._more_btn.menu().actions()]
+    assert labels == ["Export accounts…", "Import accounts…"]

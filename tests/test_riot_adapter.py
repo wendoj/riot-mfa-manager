@@ -14,11 +14,10 @@ def test_adapter_satisfies_contract():
     assert check_adapter_contract(RiotAdapter()) == []
 
 
-def test_declares_capture_and_qr_not_push():
+def test_declares_capture_and_qr():
     caps = RiotAdapter().capabilities
     assert Capability.CAPTURE_SECRET in caps
     assert Capability.QR in caps
-    assert Capability.PUSH not in caps
 
 
 def test_params_are_riot_mobile_defaults():
@@ -74,3 +73,75 @@ def test_jar_for_host_filters_and_prefers_specific_domain():
 )
 def test_parse_qr_login(payload, expected):
     assert riot._parse_qr_login(payload) == expected
+
+
+@pytest.mark.parametrize(
+    "payload, expected",
+    [
+        ({"secret": "ABC"}, "ABC"),
+        ({"totpSecret": "ABC"}, "ABC"),
+        ({"data": {"secret": "ABC"}}, "ABC"),
+        ({"uri": "otpauth://totp/Riot:me?secret=ABC&issuer=Riot"}, "ABC"),
+        ({"status": "ok"}, None),
+        (None, None),
+    ],
+)
+def test_extract_secret(payload, expected):
+    assert riot._extract_secret(payload) == expected
+
+
+class _Resp:
+    def __init__(self, status, body):
+        self.status_code = status
+        self._body = body
+
+    def json(self):
+        if self._body is None:
+            raise ValueError
+        return self._body
+
+
+def test_failure_message_reports_status_and_error_code():
+    msg = riot._enable_failure_message(_Resp(400, {"errorCode": "invalid_request", "secret": "JBSWY3DPEHPK3PXP"}))
+    assert "HTTP 400" in msg and "invalid_request" in msg
+    assert "JBSWY3DPEHPK3PXP" not in msg
+
+
+def test_failure_message_hints_already_enabled_only_when_riot_says_so():
+    assert "already on" in riot._enable_failure_message(_Resp(409, None))
+    assert "already on" not in riot._enable_failure_message(_Resp(400, {"error": "bad_body"}))
+
+
+def test_shape_lists_keys_not_values():
+    assert riot._shape({"status": "hidden-value"}) == "fields: status"
+
+
+class _Request:
+    def __init__(self, url, headers):
+        self.url = url
+        self.headers = headers
+
+
+def test_record_csrf_only_from_account_api():
+    tokens = []
+    riot._record_csrf(_Request("https://account.riotgames.com/api/x", {"csrf-token": "t1"}), tokens)
+    riot._record_csrf(_Request("https://account.riotgames.com/api/y", {"csrf-token": "t1"}), tokens)
+    riot._record_csrf(_Request("https://other.example/api", {"csrf-token": "t2"}), tokens)
+    riot._record_csrf(_Request("https://account.riotgames.com/", {}), tokens)
+    assert tokens == ["t1"]
+
+
+def test_unique_keeps_order_and_drops_empty():
+    assert riot._unique(["a", None, "b", "a", ""]) == ["a", "b"]
+
+
+def test_csrf_rejection_detection():
+    assert riot._is_csrf_rejection(_Resp(403, {"errorCode": "invalid_csrf_token"}))
+    assert not riot._is_csrf_rejection(_Resp(403, {"errorCode": "forbidden"}))
+    assert not riot._is_csrf_rejection(_Resp(400, {"errorCode": "invalid_csrf_token"}))
+
+
+def test_browser_headers_drop_user_agent():
+    headers = riot._browser_api_headers("tok")
+    assert headers["csrf-token"] == "tok"
+    assert "user-agent" not in headers

@@ -95,32 +95,45 @@ class RiotAdapter:
         self._login_timeout = login_timeout
 
     def login_and_capture_secret(self, ctx) -> CaptureResult:  # pragma: no cover
+        page_tokens: list[str] = []
+        ctx.page.on("request", lambda request: _record_csrf(request, page_tokens))
+
         ctx.page.goto(ACCOUNT_HOME, wait_until="commit")
-        account_cookies, sso_cookies, csrf = self._wait_for_session(ctx)
+        account_cookies, sso_cookies, cookie_csrf = self._wait_for_session(ctx)
 
         for name, value in account_cookies.items():
             ctx.http.cookies.set(name, value, domain=ACCOUNT_HOST)
 
-        factors = self._get_json(ctx, MFA_FACTORS_URL, csrf)
+        factors = self._get_json(ctx, MFA_FACTORS_URL, cookie_csrf)
         if not _email_mfa_enabled(factors):
             raise CaptureError(
                 "Enable email 2FA on this Riot account first, then add it here."
             )
 
-        resp = ctx.http.post(ENABLE_MFA_URL, headers=_api_headers(csrf), timeout=15)
-        if resp.status_code >= 400:
-            raise CaptureError(
-                "Riot did not return a secret. Riot Mobile MFA may already be "
-                "enabled on this account; disable it, then re-add."
+        self._let_page_settle(ctx, page_tokens)
+        candidates = _unique(page_tokens + [_meta_csrf(ctx.page), cookie_csrf])
+
+        resp = None
+        csrf = cookie_csrf
+        for csrf in candidates:
+            resp = _BrowserResponse(
+                ctx.page.request.post(
+                    ENABLE_MFA_URL, headers=_browser_api_headers(csrf), data="{}"
+                )
             )
+            if not _is_csrf_rejection(resp):
+                break
+        if resp is None or resp.status_code >= 400:
+            raise CaptureError(_enable_failure_message(resp))
         try:
-            secret = resp.json().get("secret")
+            payload = resp.json()
         except ValueError:
-            secret = None
+            payload = None
+        secret = _extract_secret(payload)
         if not secret:
             raise CaptureError(
-                "Riot did not return a secret. Riot Mobile MFA may already be "
-                "enabled on this account; disable it, then re-add."
+                "Riot answered but sent no secret "
+                f"(HTTP {resp.status_code}, {_shape(payload)}). Nothing was stored."
             )
 
         session = SessionData(
@@ -139,6 +152,8 @@ class RiotAdapter:
         deadline = time.time() + self._login_timeout
         while time.time() < deadline:
             time.sleep(1.5)
+            if ctx.page.is_closed():
+                raise CaptureError("The sign-in window was closed; nothing was stored.")
             try:
                 cookies = ctx.page.context.cookies()
             except Exception:
@@ -149,6 +164,19 @@ class RiotAdapter:
                 sso = {k: auth[k] for k in SSO_COOKIE_NAMES if auth.get(k)}
                 return account, sso, account["a12l-csrf-prod"]
         raise CaptureError("Login did not complete in time; nothing was stored.")
+
+    def _let_page_settle(self, ctx, page_tokens: list[str]) -> None:  # pragma: no cover
+        """Give Riot's page time to make its own API calls so its CSRF token is seen."""
+        if page_tokens or ctx.page.is_closed():
+            return
+        try:
+            ctx.page.goto(ACCOUNT_HOME, wait_until="networkidle", timeout=15_000)
+        except Exception:
+            pass
+        for _ in range(10):
+            if page_tokens or ctx.page.is_closed():
+                return
+            ctx.page.wait_for_timeout(500)
 
     def _get_json(self, ctx, url, csrf):  # pragma: no cover
         resp = ctx.http.get(url, headers=_api_headers(csrf), timeout=15)
@@ -167,11 +195,14 @@ class RiotAdapter:
         sso = (session.blob or {}).get("sso") or {}
         access_token = _mint_access_token(sso)
         if not access_token:
-            raise ReAuthRequired("Riot session expired; sign in again.")
+            raise ReAuthRequired(
+                "Riot signed this account out. Remove it and add it again to use "
+                "QR sign-in."
+            )
 
         suuid, cluster = _parse_qr_login(payload)
         if not suuid or not cluster:
-            raise CaptureError("That QR payload is not a Riot sign-in code.")
+            raise CaptureError("That isn't a Riot sign-in QR code.")
 
         headers = {
             "Authorization": f"Bearer {access_token}",
@@ -185,7 +216,9 @@ class RiotAdapter:
             timeout=20,
         )
         if info.status_code == 404:
-            raise ReAuthRequired("That QR login request is no longer pending.")
+            raise CaptureError(
+                "That QR code has expired. Refresh it on the sign-in screen and try again."
+            )
         info.raise_for_status()
         approve = requests.post(
             f"{RSO_AUTH_HOST}/api/v1/session/authentication",
@@ -194,6 +227,137 @@ class RiotAdapter:
             timeout=20,
         )
         approve.raise_for_status()
+
+
+def _browser_api_headers(csrf_token: str) -> dict:
+    """API headers for requests sent from the browser, which supplies its own user agent."""
+    headers = _api_headers(csrf_token)
+    headers.pop("user-agent", None)
+    return headers
+
+
+def _record_csrf(request, tokens: list[str]) -> None:
+    """Remember the CSRF token Riot's own page sends to its account API."""
+    try:
+        if ACCOUNT_HOST not in request.url:
+            return
+        headers = request.headers
+        token = headers.get("csrf-token") or headers.get("x-csrf-token")
+    except Exception:
+        return
+    if token and token not in tokens:
+        tokens.append(token)
+
+
+def _meta_csrf(page) -> str | None:  # pragma: no cover
+    try:
+        return page.evaluate(
+            "() => document.querySelector('meta[name=\"csrf-token\"]')?.content || null"
+        )
+    except Exception:
+        return None
+
+
+def _unique(values) -> list[str]:
+    seen: list[str] = []
+    for value in values:
+        if value and value not in seen:
+            seen.append(value)
+    return seen
+
+
+class _BrowserResponse:
+    """Adapts a Playwright APIResponse to the status_code/json() shape used here."""
+
+    def __init__(self, response) -> None:
+        self.status_code = response.status
+        self._response = response
+
+    def json(self):
+        try:
+            return self._response.json()
+        except Exception as exc:
+            raise ValueError("not JSON") from exc
+
+
+def _is_csrf_rejection(resp) -> bool:
+    if resp.status_code != 403:
+        return False
+    try:
+        body = resp.json()
+    except ValueError:
+        return False
+    return isinstance(body, dict) and "csrf" in str(body.get("errorCode", "")).lower()
+
+
+_ERROR_FIELDS = ("errorCode", "error_code", "error", "code", "message", "description")
+
+
+def _enable_failure_message(resp) -> str:
+    """Explain a rejected enable request using only Riot's error fields.
+
+    Error responses never carry the secret, and only short, known error fields
+    are echoed, so nothing sensitive reaches the UI.
+    """
+    details = []
+    try:
+        body = resp.json()
+    except ValueError:
+        body = None
+    if isinstance(body, dict):
+        for field in _ERROR_FIELDS:
+            value = body.get(field)
+            if isinstance(value, (str, int)) and str(value).strip():
+                details.append(f"{field}: {str(value)[:80]}")
+    reason = "; ".join(details) or "no details"
+    if resp.status_code == 409 or "already" in reason.lower():
+        hint = "Riot Mobile 2FA looks already on. Turn it off in your Riot account, then add it again."
+    elif "csrf" in reason.lower():
+        hint = "Riot didn't accept the security token from the sign-in page. Try again, and wait for your Riot account page to finish loading before closing anything."
+    elif resp.status_code in (401, 403):
+        hint = "Riot rejected the sign-in session. Try adding the account again."
+    elif resp.status_code == 429:
+        hint = "Riot is rate-limiting requests. Wait a few minutes and try again."
+    else:
+        hint = "Riot refused to turn on Riot Mobile 2FA."
+    return f"{hint} (HTTP {resp.status_code}, {reason}). Nothing was stored."
+
+
+def _extract_secret(payload) -> str | None:
+    """Find the TOTP secret in Riot's enable response, whatever its shape.
+
+    Accepts a top-level or nested "secret"-like key, or an otpauth:// URI.
+    """
+    import urllib.parse
+
+    if isinstance(payload, str):
+        if payload.startswith("otpauth://"):
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(payload).query)
+            return query.get("secret", [None])[0]
+        return None
+    if isinstance(payload, dict):
+        for key, value in payload.items():
+            if isinstance(value, str) and "secret" in key.lower() and value.strip():
+                return value.strip()
+        for value in payload.values():
+            found = _extract_secret(value)
+            if found:
+                return found
+    if isinstance(payload, list):
+        for value in payload:
+            found = _extract_secret(value)
+            if found:
+                return found
+    return None
+
+
+def _shape(payload) -> str:
+    """Describe a response's structure (keys only, never values)."""
+    if isinstance(payload, dict):
+        return "fields: " + (", ".join(sorted(map(str, payload))[:12]) or "none")
+    if payload is None:
+        return "not JSON"
+    return f"a {type(payload).__name__}"
 
 
 def _email_mfa_enabled(factors) -> bool:

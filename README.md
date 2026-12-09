@@ -42,3 +42,7 @@ only. The software comes as is, with no warranty, and the author is not liable
 for any damage, data loss, or account action from its use. Automating Riot's
 sign-in may break Riot's Terms of Service, and Riot may ban an account for it.
 Use it only on accounts you own.
+
+## License
+
+[MIT](LICENSE)

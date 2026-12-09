@@ -6,7 +6,7 @@ import os
 import sys
 from pathlib import Path
 
-APP_NAME = "DesktopAuthenticator"
+APP_NAME = "RiotMFAManager"
 VAULT_FILENAME = "vault.json"
 
 

@@ -1,7 +1,7 @@
 """UI tests (pytest-qt), marked `qt` so they're excluded from the headless run.
 
 Run with:  QT_QPA_PLATFORM=offscreen pytest -m qt
-Covers unlock gating, single-timer refresh, and clipboard auto-clear.
+Covers the card list, the add dialog, and clipboard auto-clear.
 """
 
 from __future__ import annotations
@@ -15,42 +15,17 @@ from core.account_manager import AccountManager  # noqa: E402
 from core.settings import Settings  # noqa: E402
 from core.vault import Vault  # noqa: E402
 
+KEY = bytes(range(32))
+
 SECRET = "JBSWY3DPEHPK3PXP"
 
 
 @pytest.fixture
 def manager(tmp_path):
-    vault = Vault.create(tmp_path / "vault.json", "pw")
+    vault = Vault.create(tmp_path / "vault.json", KEY)
     mgr = AccountManager(vault)
     mgr.add_manual("Work", "ACME", SECRET)
     return mgr
-
-
-def test_unlock_dialog_rejects_wrong_password(qtbot, tmp_path):
-    from ui.unlock_dialog import UnlockDialog
-
-    path = tmp_path / "vault.json"
-    Vault.create(path, "right").lock()
-    vault = Vault.open(path)
-    dialog = UnlockDialog(vault)
-    qtbot.addWidget(dialog)
-    dialog._field.setText("wrong")
-    dialog._try_unlock()
-    assert not vault.is_unlocked()
-    assert dialog._error.text() != ""
-
-
-def test_unlock_dialog_accepts_right_password(qtbot, tmp_path):
-    from ui.unlock_dialog import UnlockDialog
-
-    path = tmp_path / "vault.json"
-    Vault.create(path, "right").lock()
-    vault = Vault.open(path)
-    dialog = UnlockDialog(vault)
-    qtbot.addWidget(dialog)
-    dialog._field.setText("right")
-    dialog._try_unlock()
-    assert vault.is_unlocked()
 
 
 def test_main_window_lists_and_refreshes(qtbot, manager):
@@ -59,7 +34,7 @@ def test_main_window_lists_and_refreshes(qtbot, manager):
     settings = Settings()
     window = MainWindow(manager, settings)
     qtbot.addWidget(window)
-    assert window._list.count() == 1
+    assert window.card_count == 1
     window._tick()
 
 
@@ -71,7 +46,62 @@ def test_search_filters(qtbot, manager):
     window = MainWindow(manager, settings)
     qtbot.addWidget(window)
     window._search.setText("fast")
-    assert window._list.count() == 1
+    assert window.card_count == 1
+
+
+def test_empty_state_shown_without_accounts(qtbot, tmp_path):
+    from ui.main_window import MainWindow
+
+    vault = Vault.create(tmp_path / "vault.json", KEY)
+    window = MainWindow(AccountManager(vault), Settings())
+    qtbot.addWidget(window)
+    assert window._pages.currentIndex() == 0
+    assert window.card_count == 0
+
+
+def test_search_hidden_for_few_accounts(qtbot, manager):
+    from ui.main_window import MainWindow
+
+    window = MainWindow(manager, Settings())
+    qtbot.addWidget(window)
+    window.show()
+    assert not window._search.isVisible()
+    for name in ("B", "C", "D"):
+        manager.add_manual(name, "Riot Games", SECRET)
+    window._rebuild_rows()
+    assert window._search.isVisible()
+
+
+def test_copy_single_account_without_selection(qtbot, manager):
+    from PyQt6.QtWidgets import QApplication
+
+    from ui.main_window import MainWindow
+
+    window = MainWindow(manager, Settings())
+    qtbot.addWidget(window)
+    window._copy_selected()
+    assert QApplication.clipboard().text() == window._copied_value
+    window._clear_clipboard()
+
+
+def test_add_dialog_requires_tos_once(qtbot, manager, tmp_path):
+    from ui.add_account_dialog import AddRiotAccountDialog
+
+    class Runner:
+        def available_adapters(self):
+            return ["riot"]
+
+    manager._runner = Runner()
+    dialog = AddRiotAccountDialog(manager, Settings())
+    qtbot.addWidget(dialog)
+    assert not dialog._start_btn.isEnabled()
+    dialog._tos.setChecked(True)
+    assert dialog._start_btn.isEnabled()
+
+    acknowledged = AddRiotAccountDialog(manager, Settings(web_login_warning_acknowledged=True))
+    qtbot.addWidget(acknowledged)
+    assert acknowledged._tos is None
+    assert acknowledged._start_btn.isEnabled()
 
 
 def test_copy_auto_clear(qtbot, manager):
@@ -82,9 +112,26 @@ def test_copy_auto_clear(qtbot, manager):
     settings = Settings(clipboard_clear_seconds=1)
     window = MainWindow(manager, settings)
     qtbot.addWidget(window)
-    window._list.setCurrentRow(0)
     window._copy_selected()
     clipboard = QApplication.clipboard()
     assert clipboard.text() == window._copied_value
     window._clear_clipboard()
     assert clipboard.text() == ""
+
+
+def test_card_click_copies_and_window_fits_cards(qtbot, manager):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtWidgets import QApplication
+
+    from ui.main_window import MainWindow
+
+    window = MainWindow(manager, Settings())
+    qtbot.addWidget(window)
+    one_card_height = window.height()
+    manager.add_manual("Smurf", "Riot Games", SECRET)
+    window._rebuild_rows()
+    assert window.height() > one_card_height
+    card = next(iter(window._cards.values()))
+    qtbot.mouseClick(card, Qt.MouseButton.LeftButton)
+    assert QApplication.clipboard().text() == window._copied_value
+    window._clear_clipboard()

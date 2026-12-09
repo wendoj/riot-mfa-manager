@@ -1,27 +1,31 @@
-"""MainWindow — searchable account list driven by one shared QTimer.
+"""MainWindow — a compact stack of Riot account cards driven by one shared QTimer.
 
-A single QTimer ticks ~4x/second and refreshes every visible row's code and
-countdown, so 200 accounts stay within 1s of each period boundary
-without one timer per row. Copy places the code on the clipboard and clears it
-after a configurable timeout.
+A single QTimer ticks ~4x/second and refreshes every card's code and countdown
+ring. Clicking a card copies its code; the clipboard clears after a timeout.
+The window sizes itself to its cards.
 """
 
 from __future__ import annotations
 
+import math
 from typing import Callable
 
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import QRectF, Qt, QTimer
+from PyQt6.QtGui import QColor, QKeySequence, QPainter, QPen, QShortcut
 from PyQt6.QtWidgets import (
     QApplication,
+    QFrame,
     QHBoxLayout,
     QInputDialog,
     QLabel,
     QLineEdit,
-    QListWidget,
-    QListWidgetItem,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPushButton,
+    QScrollArea,
+    QStackedWidget,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -29,7 +33,13 @@ from PyQt6.QtWidgets import (
 from core.account_manager import AccountManager
 from core.settings import Settings
 
-from .add_manual_dialog import AddManualDialog
+from .theme import APP_NAME, code_font, colors, primary_button, set_role
+
+SEARCH_THRESHOLD = 4
+URGENT_SECONDS = 5
+WINDOW_WIDTH = 360
+MAX_VISIBLE_CARDS = 4
+CARD_GAP = 10
 
 
 class MainWindow(QMainWindow):
@@ -37,157 +47,215 @@ class MainWindow(QMainWindow):
         self,
         manager: AccountManager,
         settings: Settings,
-        on_lock: Callable[[], None] | None = None,
-        close_to_tray: bool = False,
         parent=None,
     ):
         super().__init__(parent)
         self._manager = manager
         self._settings = settings
-        self._on_lock = on_lock
-        self._close_to_tray = close_to_tray
         self._clipboard_clear_timer: QTimer | None = None
         self._copied_value: str | None = None
-        self.setWindowTitle("Desktop Authenticator")
-        self.resize(420, 560)
+        self._cards: dict[str, _AccountCard] = {}
+        self.setWindowTitle(APP_NAME)
+        self.setFixedWidth(WINDOW_WIDTH)
 
         central = QWidget()
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
+        root.setContentsMargins(14, 14, 14, 12)
+        root.setSpacing(10)
 
         self._search = QLineEdit()
-        self._search.setPlaceholderText("Search by label or issuer")
-        self._search.textChanged.connect(self._refresh_list)
+        self._search.setPlaceholderText("Search accounts")
+        self._search.setClearButtonEnabled(True)
+        self._search.textChanged.connect(self._rebuild_rows)
         root.addWidget(self._search)
 
-        self._list = QListWidget()
-        root.addWidget(self._list)
+        self._pages = QStackedWidget()
+        self._pages.addWidget(self._build_empty_state())
 
-        controls = QHBoxLayout()
-        self._add_btn = QPushButton("Add")
-        self._add_btn.clicked.connect(self._add_manual)
-        self._web_btn = QPushButton("Add via web login")
-        self._web_btn.clicked.connect(self._add_web_login)
-        self._edit_btn = QPushButton("Edit")
-        self._edit_btn.clicked.connect(self._edit_selected)
-        self._delete_btn = QPushButton("Delete")
-        self._delete_btn.clicked.connect(self._delete_selected)
-        self._copy_btn = QPushButton("Copy code")
-        self._copy_btn.clicked.connect(self._copy_selected)
-        for btn in (self._add_btn, self._web_btn, self._edit_btn, self._delete_btn, self._copy_btn):
-            controls.addWidget(btn)
-        root.addLayout(controls)
+        self._card_host = QWidget()
+        self._card_layout = QVBoxLayout(self._card_host)
+        self._card_layout.setContentsMargins(0, 0, 0, 0)
+        self._card_layout.setSpacing(CARD_GAP)
+        self._scroll = QScrollArea()
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._scroll.setWidget(self._card_host)
+        self._pages.addWidget(self._scroll)
+        root.addWidget(self._pages)
 
-        self._clip_status = QLabel("")
-        root.addWidget(self._clip_status)
+        self._add_btn = QPushButton("+  Add account")
+        self._add_btn.setObjectName("ghost")
+        self._add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._add_btn.setToolTip("Add a Riot account (Ctrl+N)")
+        self._add_btn.clicked.connect(self._add_account)
+        root.addWidget(self._add_btn)
+
+        QShortcut(QKeySequence.StandardKey.New, self, activated=self._add_account)
+        QShortcut(QKeySequence.StandardKey.Find, self, activated=self._focus_search)
+        QShortcut(QKeySequence.StandardKey.Copy, self, activated=self._copy_selected)
 
         self._tick_timer = QTimer(self)
         self._tick_timer.setInterval(250)
         self._tick_timer.timeout.connect(self._tick)
         self._tick_timer.start()
 
-        self._idle_timer = QTimer(self)
-        self._idle_timer.setSingleShot(True)
-        self._idle_timer.timeout.connect(self._on_idle_lock)
-        self._reset_idle()
-
         self._rebuild_rows()
+
+    def _build_empty_state(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(12, 36, 12, 28)
+        layout.setSpacing(8)
+        heading = QLabel("No Riot accounts yet")
+        heading.setObjectName("heading")
+        heading.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        body = QLabel(
+            "Sign in to Riot once in a browser window and your codes show up "
+            "here. This app never sees your password."
+        )
+        body.setObjectName("muted")
+        body.setWordWrap(True)
+        body.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        add = primary_button("Add Riot account")
+        add.clicked.connect(self._add_account)
+        add_row = QHBoxLayout()
+        add_row.addStretch(1)
+        add_row.addWidget(add)
+        add_row.addStretch(1)
+        layout.addWidget(heading)
+        layout.addWidget(body)
+        layout.addSpacing(10)
+        layout.addLayout(add_row)
+        return page
+
+    @property
+    def card_count(self) -> int:
+        return len(self._cards)
 
     def _rebuild_rows(self) -> None:
-        """Rebuild the list structure (called on add/edit/delete/search)."""
-        self._list.clear()
-        views = self._manager.search(self._search.text())
-        for view in views:
-            item = QListWidgetItem()
-            item.setData(Qt.ItemDataRole.UserRole, view.meta.id)
-            self._list.addItem(item)
-            self._list.setItemWidget(item, _AccountRow(view))
-        self._tick()
+        """Rebuild the cards (called on add/rename/remove/search)."""
+        total = len(self._manager.accounts())
+        self._search.setVisible(total >= SEARCH_THRESHOLD or bool(self._search.text()))
+        self._pages.setCurrentIndex(1 if total else 0)
+        self._add_btn.setVisible(bool(total))
 
-    def _refresh_list(self) -> None:
-        self._reset_idle()
-        self._rebuild_rows()
+        while self._card_layout.count():
+            widget = self._card_layout.takeAt(0).widget()
+            if widget is not None:
+                widget.deleteLater()
+        self._cards.clear()
+
+        for view in self._manager.search(self._search.text()):
+            account_id = view.meta.id
+            card = _AccountCard(
+                view,
+                qr_enabled=self._manager.supports_qr(account_id),
+                on_copy=lambda aid=account_id: self._copy(aid),
+                on_qr=lambda aid=account_id: self._approve_qr(aid),
+                on_rename=lambda aid=account_id: self._rename(aid),
+                on_remove=lambda aid=account_id: self._remove(aid),
+            )
+            self._cards[account_id] = card
+            self._card_layout.addWidget(card)
+        self._card_layout.addStretch(1)
+        self._tick()
+        self._fit_to_content()
+
+    def _fit_to_content(self) -> None:
+        cards = list(self._cards.values())
+        if cards:
+            shown = cards[:MAX_VISIBLE_CARDS]
+            height = sum(c.sizeHint().height() for c in shown) + CARD_GAP * (len(shown) - 1)
+            self._scroll.setFixedHeight(height)
+        else:
+            self._scroll.setFixedHeight(0)
+        self._pages.setFixedHeight(
+            self._scroll.height() if cards else self._pages.widget(0).sizeHint().height()
+        )
+        self.centralWidget().adjustSize()
+        self.setFixedHeight(self.centralWidget().sizeHint().height())
 
     def _tick(self) -> None:
-        """Refresh every visible row's code and countdown from one timer."""
-        for i in range(self._list.count()):
-            item = self._list.item(i)
-            account_id = item.data(Qt.ItemDataRole.UserRole)
-            widget = self._list.itemWidget(item)
-            if widget is None:
-                continue
+        """Refresh every card's code and countdown from one timer."""
+        for account_id, card in self._cards.items():
             try:
                 code_view = self._manager.current_code(account_id)
             except Exception:
                 continue
-            widget.update_code(code_view.code, code_view.seconds_remaining)
+            card.update_code(code_view.code, code_view.seconds_remaining)
+
+    def _focus_search(self) -> None:
+        self._search.setVisible(True)
+        self._search.setFocus()
+        self._search.selectAll()
 
     def _selected_id(self) -> str | None:
-        item = self._list.currentItem()
-        return item.data(Qt.ItemDataRole.UserRole) if item else None
+        for account_id, card in self._cards.items():
+            if card.hasFocus():
+                return account_id
+        if len(self._cards) == 1:
+            return next(iter(self._cards))
+        return None
 
-    def _add_manual(self) -> None:
-        self._reset_idle()
-        dialog = AddManualDialog(self._manager, self)
+    def _add_account(self) -> None:
+        from .add_account_dialog import AddRiotAccountDialog
+
+        dialog = AddRiotAccountDialog(self._manager, self._settings, self)
         if dialog.exec():
+            self._search.clear()
             self._rebuild_rows()
 
-    def _add_web_login(self) -> None:
-        self._reset_idle()
-        from .web_login_dialog import AddWebLoginDialog
+    def _approve_qr(self, account_id: str) -> None:
+        from .qr_dialog import QrSignInDialog
 
-        dialog = AddWebLoginDialog(self._manager, self._settings, self)
-        if dialog.exec():
-            self._rebuild_rows()
+        QrSignInDialog(self._manager, account_id, self).exec()
 
-    def _edit_selected(self) -> None:
-        self._reset_idle()
-        account_id = self._selected_id()
-        if not account_id:
-            return
+    def _rename(self, account_id: str) -> None:
         current = {v.meta.id: v.meta for v in self._manager.accounts()}[account_id]
-        label, ok = QInputDialog.getText(self, "Edit label", "Label:", text=current.label)
-        if not ok:
-            return
-        issuer, ok = QInputDialog.getText(
-            self, "Edit issuer", "Issuer:", text=current.issuer
-        )
+        label, ok = QInputDialog.getText(self, "Rename account", "Name:", text=current.label)
         if not ok:
             return
         try:
-            self._manager.edit_meta(account_id, label, issuer)
+            self._manager.rename(account_id, label)
         except ValueError as exc:
-            QMessageBox.warning(self, "Cannot save", str(exc))
+            QMessageBox.warning(self, "Couldn't rename", str(exc))
             return
         self._rebuild_rows()
 
-    def _delete_selected(self) -> None:
-        self._reset_idle()
-        account_id = self._selected_id()
-        if not account_id:
-            return
-        answer = QMessageBox.question(
-            self,
-            "Delete account",
-            "Delete this account? Its secret will be removed from the vault.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
+    def _remove(self, account_id: str) -> None:
+        current = {v.meta.id: v.meta for v in self._manager.accounts()}[account_id]
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("Remove account")
+        box.setText(f"Remove “{current.label}”?")
+        box.setInformativeText(
+            "If Riot Mobile 2FA is still on for this account, you won't be able to "
+            "get sign-in codes anymore. Turn it off in your Riot account settings "
+            "first."
         )
-        if answer == QMessageBox.StandardButton.Yes:
+        remove = box.addButton("Remove", QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(QMessageBox.StandardButton.Cancel)
+        box.exec()
+        if box.clickedButton() is remove:
             self._manager.delete(account_id)
             self._rebuild_rows()
 
     def _copy_selected(self) -> None:
-        self._reset_idle()
         account_id = self._selected_id()
-        if not account_id:
-            return
+        if account_id:
+            self._copy(account_id)
+
+    def _copy(self, account_id: str) -> None:
         code = self._manager.current_code(account_id).code
-        clipboard = QApplication.clipboard()
-        clipboard.setText(code)
+        QApplication.clipboard().setText(code)
         self._copied_value = code
         timeout = self._settings.clipboard_clear_seconds
-        self._clip_status.setText(f"Code copied; clears in {timeout}s.")
+        card = self._cards.get(account_id)
+        if card is not None:
+            card.show_copied(timeout)
         if self._clipboard_clear_timer is not None:
             self._clipboard_clear_timer.stop()
         self._clipboard_clear_timer = QTimer(self)
@@ -200,54 +268,152 @@ class MainWindow(QMainWindow):
         if self._copied_value is not None and clipboard.text() == self._copied_value:
             clipboard.clear()
         self._copied_value = None
-        self._clip_status.setText("")
-
-    def _reset_idle(self) -> None:
-        seconds = self._settings.idle_lock_seconds
-        if seconds > 0:
-            self._idle_timer.start(seconds * 1000)
-
-    def _on_idle_lock(self) -> None:
-        self._manager._vault.lock()
-        self._clear_clipboard()
-        if self._on_lock is not None:
-            self._on_lock()
-        else:
-            self.hide()
 
     def closeEvent(self, event) -> None:
-        if self._close_to_tray:
-            event.ignore()
-            self.hide()
-        else:
-            super().closeEvent(event)
+        self._clear_clipboard()
+        super().closeEvent(event)
+        QApplication.quit()
 
 
-class _AccountRow(QWidget):
-    def __init__(self, view):
+class _CountdownRing(QWidget):
+    """A thin ring that empties as the code's period runs out, seconds in the middle."""
+
+    SIZE = 34
+
+    def __init__(self, period: int):
         super().__init__()
+        self._period = max(1, period)
+        self._remaining = float(period)
+        self.setFixedSize(self.SIZE, self.SIZE)
+
+    def set_remaining(self, seconds: float) -> None:
+        self._remaining = seconds
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        c = colors()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = QRectF(2.5, 2.5, self.SIZE - 5, self.SIZE - 5)
+
+        pen = QPen(QColor(c["track"]), 3)
+        painter.setPen(pen)
+        painter.drawEllipse(rect)
+
+        fraction = max(0.0, min(1.0, self._remaining / self._period))
+        pen.setColor(QColor(c["urgent"] if self._remaining <= URGENT_SECONDS else c["text"]))
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(pen)
+        painter.drawArc(rect, 90 * 16, int(fraction * 360 * 16))
+
+        painter.setPen(QColor(c["muted"]))
+        font = painter.font()
+        font.setPointSize(10)
+        font.setWeight(font.Weight.DemiBold)
+        painter.setFont(font)
+        seconds = max(1, math.ceil(self._remaining))
+        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, str(seconds))
+
+
+class _AccountCard(QFrame):
+    def __init__(self, view, qr_enabled, on_copy, on_qr, on_rename, on_remove):
+        super().__init__()
+        self.setObjectName("card")
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip("Click to copy")
+        self.setAccessibleName(f"{view.meta.label}: copy sign-in code")
+        self._on_copy = on_copy
+        self._urgent: bool | None = None
+        self._last_code = ""
+
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(6, 4, 6, 4)
-        top = QLabel(f"<b>{_escape(view.meta.label)}</b>  {_escape(view.meta.issuer)}")
+        layout.setContentsMargins(16, 12, 10, 12)
+        layout.setSpacing(2)
+
+        top = QHBoxLayout()
+        name = QLabel(view.meta.label)
+        name.setTextFormat(Qt.TextFormat.PlainText)
+        name.setObjectName("name")
+        more = QToolButton()
+        more.setObjectName("more")
+        more.setText("⋯")
+        more.setToolTip("More")
+        more.setAccessibleName(f"More actions for {view.meta.label}")
+        more.setCursor(Qt.CursorShape.ArrowCursor)
+        more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(more)
+        menu.addAction("Rename…", on_rename)
+        menu.addSeparator()
+        menu.addAction("Remove…", on_remove)
+        more.setMenu(menu)
+        top.addWidget(name, 1)
+        top.addWidget(more)
+        layout.addLayout(top)
+
+        middle = QHBoxLayout()
+        middle.setContentsMargins(0, 0, 6, 0)
         self._code = QLabel()
-        self._code.setStyleSheet("font-size: 20px; font-family: monospace;")
-        self._count = QLabel()
-        layout.addWidget(top)
-        layout.addWidget(self._code)
-        layout.addWidget(self._count)
+        self._code.setObjectName("code")
+        self._code.setFont(code_font())
+        self._ring = _CountdownRing(view.meta.period)
+        middle.addWidget(self._code, 1)
+        middle.addWidget(self._ring)
+        layout.addLayout(middle)
+
+        bottom = QHBoxLayout()
+        self._hint = QLabel("Click to copy")
+        self._hint.setObjectName("muted")
+        bottom.addWidget(self._hint, 1)
+        if qr_enabled:
+            qr = QPushButton("QR sign-in")
+            qr.setObjectName("link")
+            qr.setCursor(Qt.CursorShape.PointingHandCursor)
+            qr.setToolTip("Approve a Riot sign-in from its QR code")
+            qr.clicked.connect(on_qr)
+            bottom.addWidget(qr)
+            bottom.addSpacing(6)
+        layout.addLayout(bottom)
+
+        self._copied_reset = QTimer(self)
+        self._copied_reset.setSingleShot(True)
+        self._copied_reset.timeout.connect(self._reset_hint)
+
         self.update_code(view.code, view.seconds_remaining)
 
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._on_copy()
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            self._on_copy()
+            return
+        super().keyPressEvent(event)
+
     def update_code(self, code: str, seconds_remaining: float) -> None:
-        self._code.setText(_group(code))
-        self._count.setText(f"{int(seconds_remaining)}s")
+        if code != self._last_code:
+            self._last_code = code
+            self._code.setText(_group(code))
+        self._ring.set_remaining(seconds_remaining)
+        urgent = seconds_remaining <= URGENT_SECONDS
+        if urgent != self._urgent:
+            self._urgent = urgent
+            self._code.setProperty("urgent", urgent)
+            self._code.style().unpolish(self._code)
+            self._code.style().polish(self._code)
+
+    def show_copied(self, clears_in: int) -> None:
+        self._hint.setText(f"Copied ✓  Clears in {clears_in}s")
+        set_role(self._hint, "success")
+        self._copied_reset.start(2500)
+
+    def _reset_hint(self) -> None:
+        self._hint.setText("Click to copy")
+        set_role(self._hint, "muted")
 
 
 def _group(code: str) -> str:
     mid = len(code) // 2
     return f"{code[:mid]} {code[mid:]}"
-
-
-def _escape(text: str) -> str:
-    return (
-        text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    )

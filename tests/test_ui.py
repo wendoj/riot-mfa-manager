@@ -128,7 +128,7 @@ def test_card_click_copies_and_window_fits_cards(qtbot, manager):
     window = MainWindow(manager, Settings())
     qtbot.addWidget(window)
     one_card_height = window.height()
-    manager.add_manual("Smurf", "Riot Games", SECRET)
+    manager.add_manual("Alt", "Riot Games", SECRET)
     window._rebuild_rows()
     assert window.height() > one_card_height
     card = next(iter(window._cards.values()))

@@ -169,9 +169,9 @@ def test_web_login_uses_given_label(tmp_path):
 def test_rename_keeps_issuer_and_rejects_empty(tmp_path):
     mgr, _, _ = _riot_manager(tmp_path)
     account_id = mgr.add_via_web_login()
-    mgr.rename(account_id, "Smurf")
+    mgr.rename(account_id, "Alt")
     meta = {m.meta.id: m.meta for m in mgr.accounts()}[account_id]
-    assert (meta.label, meta.issuer) == ("Smurf", "Riot Games")
+    assert (meta.label, meta.issuer) == ("Alt", "Riot Games")
     with pytest.raises(ValueError):
         mgr.rename(account_id, "  ")
 

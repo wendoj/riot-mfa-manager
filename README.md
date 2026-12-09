@@ -6,8 +6,7 @@ It generates Riot Mobile 2FA codes and keeps the secrets encrypted.
 ## Download
 
 Get the latest build from the
-[Releases](https://github.com/wendoj/riot-mfa-manager/releases) page. Nothing
-else needs to be installed; the browser used for Riot sign-in is built in.
+[Releases](https://github.com/wendoj/riot-mfa-manager/releases) page.
 
 - **Windows:** run `RiotMFAManager.exe`.
 - **macOS:** unzip `RiotMFAManager-macOS.zip` and open `RiotMFAManager.app`.

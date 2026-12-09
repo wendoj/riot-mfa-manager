@@ -7,19 +7,19 @@ app for Windows and macOS.
 
 ## Features
 
-- **Every account in one window.** Each account shows its current 6-digit code
-  and a ring counting down to the next one.
-- **Set up by signing in.** Add an account by signing in to Riot in a browser
-  window. The app turns on Riot Mobile 2FA for you; you never type a secret.
-- **Click to copy.** Click a code to copy it. The clipboard clears itself after
-  20 seconds.
-- **Approve QR sign-ins.** When Riot shows a "sign in with QR code" screen,
-  paste a screenshot of the QR code and approve it, no phone needed.
-- **Encrypted on your computer.** Codes are stored encrypted, with the key kept
-  in your system's password store (Keychain on macOS, Credential Manager on
-  Windows). Nothing is sent anywhere except Riot.
-- **No setup.** One app to download and open. No password to remember and
-  nothing else to install.
+- **All your accounts in one window.** Each card shows the current 6-digit code
+  and a ring that counts down to the next one.
+- **Set up by signing in.** You sign in to Riot in a browser window and the app
+  turns on Riot Mobile 2FA for you. You don't handle the secret key.
+- **Click to copy.** Click a code to copy it. The app clears your clipboard
+  after 20 seconds.
+- **Approve QR sign-ins from your desktop.** When Riot shows a "sign in with QR
+  code" screen, paste a screenshot of the QR code and approve it.
+- **Encrypted on your computer.** The app encrypts your codes and keeps the key
+  in your system's password store: Keychain on macOS, Credential Manager on
+  Windows. It talks only to Riot.
+- **One download.** Open the app and start adding accounts. You don't need a
+  master password or any other software.
 
 ## Download
 
@@ -28,12 +28,12 @@ Get the latest version from the
 
 - **Windows:** download `RiotMFAManager.exe` and run it.
 - **macOS:** download `RiotMFAManager-macOS.zip`, unzip it, and open
-  `RiotMFAManager.app`. The first time, right-click the app and choose **Open**,
-  because the app is not notarized by Apple.
+  `RiotMFAManager.app`. Apple hasn't notarized the app, so the first time you
+  open it, right-click it and choose **Open**.
 
 To sign in to Riot, the app uses Microsoft Edge on Windows and Google Chrome on
-macOS. On a Mac without Chrome, the first sign-in downloads a browser once,
-which takes about a minute.
+macOS. On a Mac without Chrome, the app downloads a browser during your first
+sign-in. That takes about a minute.
 
 ## How to use
 
@@ -49,7 +49,7 @@ Then:
 1. Click **Add Riot account**, or **+ Add account** if you already have one.
 2. Sign in to Riot in the browser window that opens, including the code Riot
    emails you.
-3. The browser closes and the account appears with its code.
+3. When you finish, the browser closes and the account appears with its code.
 
 ### Use a code
 
@@ -64,7 +64,8 @@ Click the account's card to copy its code, then paste it into Riot.
 ### Rename or remove an account
 
 Click **⋯** on the card. Before you remove an account, turn off Riot Mobile 2FA
-in your Riot account settings, or you can no longer get codes for it.
+in your Riot account settings. If you skip this, you lose access to the account's
+codes.
 
 ### Keyboard shortcuts
 
@@ -76,7 +77,7 @@ in your Riot account settings, or you can no longer get codes for it.
 
 ## Disclaimer
 
-For educational and research use only. Provided as is, with no warranty. The
-author is not liable for any damage, data loss, or account action from its use.
-Automating Riot's sign-in may break Riot's Terms of Service and get an account
-banned. Use it only on accounts you own.
+For educational and research use only. The software comes as is, with no
+warranty. The author is not liable for any damage, data loss, or account action
+from its use. Automating Riot's sign-in may break Riot's Terms of Service, and
+Riot may ban an account for it. Use it only on accounts you own.

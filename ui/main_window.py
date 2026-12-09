@@ -1,12 +1,14 @@
 """MainWindow — searchable account list driven by one shared QTimer.
 
 A single QTimer ticks ~4x/second and refreshes every visible row's code and
-countdown, so 200 accounts stay within 1s of each period boundary (NFR 2)
+countdown, so 200 accounts stay within 1s of each period boundary
 without one timer per row. Copy places the code on the clipboard and clears it
-after a configurable timeout (NFR 1).
+after a configurable timeout.
 """
 
 from __future__ import annotations
+
+from typing import Callable
 
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import (
@@ -31,10 +33,19 @@ from .add_manual_dialog import AddManualDialog
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, manager: AccountManager, settings: Settings, parent=None):
+    def __init__(
+        self,
+        manager: AccountManager,
+        settings: Settings,
+        on_lock: Callable[[], None] | None = None,
+        close_to_tray: bool = False,
+        parent=None,
+    ):
         super().__init__(parent)
         self._manager = manager
         self._settings = settings
+        self._on_lock = on_lock
+        self._close_to_tray = close_to_tray
         self._clipboard_clear_timer: QTimer | None = None
         self._copied_value: str | None = None
         self.setWindowTitle("Desktop Authenticator")
@@ -44,7 +55,6 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
 
-        # Search / filter (R1.6)
         self._search = QLineEdit()
         self._search.setPlaceholderText("Search by label or issuer")
         self._search.textChanged.connect(self._refresh_list)
@@ -71,21 +81,17 @@ class MainWindow(QMainWindow):
         self._clip_status = QLabel("")
         root.addWidget(self._clip_status)
 
-        # One shared timer for all rows (NFR 2).
         self._tick_timer = QTimer(self)
         self._tick_timer.setInterval(250)
         self._tick_timer.timeout.connect(self._tick)
         self._tick_timer.start()
 
-        # Idle-lock timer (R5.5): any user interaction resets it.
         self._idle_timer = QTimer(self)
         self._idle_timer.setSingleShot(True)
         self._idle_timer.timeout.connect(self._on_idle_lock)
         self._reset_idle()
 
         self._rebuild_rows()
-
-    # --- rendering ---
 
     def _rebuild_rows(self) -> None:
         """Rebuild the list structure (called on add/edit/delete/search)."""
@@ -115,8 +121,6 @@ class MainWindow(QMainWindow):
             except Exception:
                 continue
             widget.update_code(code_view.code, code_view.seconds_remaining)
-
-    # --- actions ---
 
     def _selected_id(self) -> str | None:
         item = self._list.currentItem()
@@ -193,13 +197,10 @@ class MainWindow(QMainWindow):
 
     def _clear_clipboard(self) -> None:
         clipboard = QApplication.clipboard()
-        # Only clear if we still own the value we put there.
         if self._copied_value is not None and clipboard.text() == self._copied_value:
             clipboard.clear()
         self._copied_value = None
         self._clip_status.setText("")
-
-    # --- idle lock (R5.5) ---
 
     def _reset_idle(self) -> None:
         seconds = self._settings.idle_lock_seconds
@@ -209,11 +210,17 @@ class MainWindow(QMainWindow):
     def _on_idle_lock(self) -> None:
         self._manager._vault.lock()
         self._clear_clipboard()
-        self.lock_requested()
+        if self._on_lock is not None:
+            self._on_lock()
+        else:
+            self.hide()
 
-    def lock_requested(self) -> None:
-        """Hook the app wires to re-show the unlock dialog. Overridden by App."""
-        self.hide()
+    def closeEvent(self, event) -> None:
+        if self._close_to_tray:
+            event.ignore()
+            self.hide()
+        else:
+            super().closeEvent(event)
 
 
 class _AccountRow(QWidget):

@@ -144,3 +144,25 @@ def test_export_import_menu_present(qtbot, manager):
     qtbot.addWidget(window)
     labels = [a.text() for a in window._more_btn.menu().actions()]
     assert labels == ["Export accounts…", "Import accounts…"]
+
+
+def test_every_ranked_tier_has_an_icon(qtbot):
+    from ui.theme import rank_pixmap
+
+    assert all(rank_pixmap(tier) is not None for tier in range(3, 28))
+    assert rank_pixmap(0) is None
+
+
+def test_rank_shown_and_not_erased_by_a_failed_refetch(qtbot, manager):
+    from ui.main_window import NO_SESSION_TEXT, MainWindow
+
+    window = MainWindow(manager, Settings())
+    qtbot.addWidget(window)
+    account_id = next(iter(window._cards))
+    row = window._cards[account_id]
+    assert row._subtitle.text() == NO_SESSION_TEXT
+
+    window._on_rank_loaded(account_id, 12, "Gold 1 · 20 RR")
+    window._on_rank_loaded(account_id, 0, "")
+    assert row._subtitle.text() == "Gold 1 · 20 RR"
+    assert row._avatar._pixmap is not None

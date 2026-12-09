@@ -1,17 +1,17 @@
-"""MainWindow — a compact stack of Riot account cards driven by one shared QTimer.
+"""MainWindow — a Linear-style list of Riot accounts driven by one shared QTimer.
 
-A single QTimer ticks ~4x/second and refreshes every card's code and countdown
-ring. Clicking a card copies its code; the clipboard clears after a timeout.
-The window sizes itself to its cards.
+A header bar holds the title and the window's actions; below it each account is
+one row: rank icon, name and rank, then the live code and a countdown ring.
+Clicking a row copies its code; the clipboard clears after a timeout. Less
+frequent actions live in a right-click menu. The window sizes itself to its rows.
 """
 
 from __future__ import annotations
 
 import math
-from typing import Callable
 
 from PyQt6.QtCore import QRectF, Qt, QThread, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QKeySequence, QPainter, QPen, QShortcut
+from PyQt6.QtGui import QColor, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
 from PyQt6.QtWidgets import (
     QApplication,
     QFrame,
@@ -33,12 +33,17 @@ from PyQt6.QtWidgets import (
 from core.account_manager import AccountManager
 from core.settings import Settings
 
-from .theme import APP_NAME, code_font, colors, primary_button, set_role
+from .theme import APP_NAME, code_font, colors, primary_button, rank_pixmap, set_role
 
 SEARCH_THRESHOLD = 4
-WINDOW_WIDTH = 360
-MAX_VISIBLE_CARDS = 4
-CARD_GAP = 10
+WINDOW_WIDTH = 380
+MAX_VISIBLE_ROWS = 6
+ROW_GAP = 2
+EXPIRING_SECONDS = 5
+
+NO_SESSION_TEXT = "Sign in again to see rank"
+NO_RANK_TEXT = "No rank yet"
+LOADING_TEXT = "Loading rank…"
 
 
 class MainWindow(QMainWindow):
@@ -53,8 +58,8 @@ class MainWindow(QMainWindow):
         self._settings = settings
         self._clipboard_clear_timer: QTimer | None = None
         self._copied_value: str | None = None
-        self._cards: dict[str, _AccountCard] = {}
-        self._ranks: dict[str, str] = {}
+        self._cards: dict[str, _AccountRow] = {}
+        self._ranks: dict[str, tuple[int, str]] = {}
         self._rank_attempted: set[str] = set()
         self._rank_worker: _RankWorker | None = None
         self.setWindowTitle(APP_NAME)
@@ -63,22 +68,29 @@ class MainWindow(QMainWindow):
         central = QWidget()
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
-        root.setContentsMargins(14, 14, 14, 12)
-        root.setSpacing(10)
+        root.setContentsMargins(0, 0, 0, 8)
+        root.setSpacing(0)
+
+        root.addWidget(self._build_header())
+        root.addWidget(_divider())
 
         self._search = QLineEdit()
-        self._search.setPlaceholderText("Search accounts")
+        self._search.setPlaceholderText("Search accounts…")
         self._search.setClearButtonEnabled(True)
         self._search.textChanged.connect(self._rebuild_rows)
-        root.addWidget(self._search)
+        self._search_bar = QWidget()
+        search_layout = QVBoxLayout(self._search_bar)
+        search_layout.setContentsMargins(12, 10, 12, 2)
+        search_layout.addWidget(self._search)
+        root.addWidget(self._search_bar)
 
         self._pages = QStackedWidget()
         self._pages.addWidget(self._build_empty_state())
 
         self._card_host = QWidget()
         self._card_layout = QVBoxLayout(self._card_host)
-        self._card_layout.setContentsMargins(0, 0, 0, 0)
-        self._card_layout.setSpacing(CARD_GAP)
+        self._card_layout.setContentsMargins(6, 6, 6, 0)
+        self._card_layout.setSpacing(ROW_GAP)
         self._scroll = QScrollArea()
         self._scroll.setWidgetResizable(True)
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -86,29 +98,6 @@ class MainWindow(QMainWindow):
         self._scroll.setWidget(self._card_host)
         self._pages.addWidget(self._scroll)
         root.addWidget(self._pages)
-
-        self._add_btn = QPushButton("+  Add account")
-        self._add_btn.setObjectName("ghost")
-        self._add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._add_btn.setToolTip("Add a Riot account (Ctrl+N)")
-        self._add_btn.clicked.connect(self._add_account)
-        self._more_btn = QToolButton()
-        self._more_btn.setObjectName("more")
-        self._more_btn.setText("⋯")
-        self._more_btn.setToolTip("Move accounts to another computer")
-        self._more_btn.setAccessibleName("More actions")
-        self._more_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        more_menu = QMenu(self._more_btn)
-        more_menu.addAction("Export accounts…", self._export_accounts)
-        more_menu.addAction("Import accounts…", self._import_accounts)
-        self._more_btn.setMenu(more_menu)
-        self._bottom_bar = QWidget()
-        bottom = QHBoxLayout(self._bottom_bar)
-        bottom.setContentsMargins(0, 0, 0, 0)
-        bottom.setSpacing(6)
-        bottom.addWidget(self._add_btn, 1)
-        bottom.addWidget(self._more_btn)
-        root.addWidget(self._bottom_bar)
 
         QShortcut(QKeySequence.StandardKey.New, self, activated=self._add_account)
         QShortcut(QKeySequence.StandardKey.Find, self, activated=self._focus_search)
@@ -121,12 +110,41 @@ class MainWindow(QMainWindow):
 
         self._rebuild_rows()
 
+    def _build_header(self) -> QWidget:
+        header = QWidget()
+        layout = QHBoxLayout(header)
+        layout.setContentsMargins(16, 10, 10, 10)
+        layout.setSpacing(6)
+
+        title = QLabel("Accounts")
+        title.setObjectName("title")
+        self._count = QLabel("")
+        self._count.setObjectName("count")
+
+        self._add_btn = _icon_button("+", "Add account (Ctrl+N)")
+        self._add_btn.clicked.connect(self._add_account)
+
+        self._more_btn = _icon_button("⋯", "Move accounts to another computer")
+        self._more_btn.setAccessibleName("More actions")
+        self._more_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        more_menu = QMenu(self._more_btn)
+        more_menu.addAction("Export accounts…", self._export_accounts)
+        more_menu.addAction("Import accounts…", self._import_accounts)
+        self._more_btn.setMenu(more_menu)
+
+        layout.addWidget(title)
+        layout.addWidget(self._count)
+        layout.addStretch(1)
+        layout.addWidget(self._add_btn)
+        layout.addWidget(self._more_btn)
+        return header
+
     def _build_empty_state(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(12, 36, 12, 28)
-        layout.setSpacing(8)
-        heading = QLabel("No Riot accounts yet")
+        layout.setContentsMargins(28, 36, 28, 28)
+        layout.setSpacing(6)
+        heading = QLabel("No accounts yet")
         heading.setObjectName("heading")
         heading.setAlignment(Qt.AlignmentFlag.AlignCenter)
         body = QLabel(
@@ -152,8 +170,9 @@ class MainWindow(QMainWindow):
         import_row.addStretch(1)
         layout.addWidget(heading)
         layout.addWidget(body)
-        layout.addSpacing(10)
+        layout.addSpacing(14)
         layout.addLayout(add_row)
+        layout.addSpacing(6)
         layout.addLayout(import_row)
         return page
 
@@ -162,11 +181,11 @@ class MainWindow(QMainWindow):
         return len(self._cards)
 
     def _rebuild_rows(self) -> None:
-        """Rebuild the cards (called on add/rename/remove/search)."""
+        """Rebuild the rows (called on add/rename/remove/search)."""
         total = len(self._manager.accounts())
-        self._search.setVisible(total >= SEARCH_THRESHOLD or bool(self._search.text()))
+        self._search_bar.setVisible(total >= SEARCH_THRESHOLD or bool(self._search.text()))
         self._pages.setCurrentIndex(1 if total else 0)
-        self._bottom_bar.setVisible(bool(total))
+        self._count.setText(str(total) if total else "")
 
         while self._card_layout.count():
             widget = self._card_layout.takeAt(0).widget()
@@ -176,18 +195,25 @@ class MainWindow(QMainWindow):
 
         for view in self._manager.search(self._search.text()):
             account_id = view.meta.id
-            card = _AccountCard(
+            has_session = self._manager.supports_qr(account_id)
+            row = _AccountRow(
                 view,
-                qr_enabled=self._manager.supports_qr(account_id),
+                qr_enabled=has_session,
                 on_copy=lambda aid=account_id: self._copy(aid),
                 on_qr=lambda aid=account_id: self._approve_qr(aid),
                 on_rename=lambda aid=account_id: self._rename(aid),
                 on_remove=lambda aid=account_id: self._remove(aid),
             )
-            if account_id in self._ranks:
-                card.set_rank(self._ranks[account_id])
-            self._cards[account_id] = card
-            self._card_layout.addWidget(card)
+            if not has_session:
+                row.set_subtitle(NO_SESSION_TEXT)
+            elif account_id in self._ranks:
+                row.set_rank(*self._ranks[account_id])
+            elif account_id in self._rank_attempted:
+                row.set_subtitle(NO_RANK_TEXT)
+            else:
+                row.set_subtitle(LOADING_TEXT)
+            self._cards[account_id] = row
+            self._card_layout.addWidget(row)
         self._card_layout.addStretch(1)
         self._tick()
         self._fit_to_content()
@@ -210,46 +236,56 @@ class MainWindow(QMainWindow):
         self._rank_worker.loaded.connect(self._on_rank_loaded)
         self._rank_worker.start()
 
-    def _on_rank_loaded(self, account_id: str, label: str) -> None:
-        if not label:
+    def _on_rank_loaded(self, account_id: str, tier: int, label: str) -> None:
+        row = self._cards.get(account_id)
+        if tier <= 0 or not label:
+            if account_id in self._ranks:
+                return  # never let a failed refetch hide a rank we already have
+            if row is not None:
+                row.set_subtitle(NO_RANK_TEXT)
             return
-        self._ranks[account_id] = label
-        card = self._cards.get(account_id)
-        if card is not None:
-            card.set_rank(label)
-            self._fit_to_content()
+        self._ranks[account_id] = (tier, label)
+        if row is not None:
+            row.set_rank(tier, label)
 
     def _fit_to_content(self) -> None:
-        cards = list(self._cards.values())
-        if cards:
-            shown = cards[:MAX_VISIBLE_CARDS]
-            height = sum(c.sizeHint().height() for c in shown) + CARD_GAP * (len(shown) - 1)
+        rows = list(self._cards.values())
+        if rows:
+            shown = rows[:MAX_VISIBLE_ROWS]
+            margins = self._card_layout.contentsMargins()
+            height = (
+                sum(r.sizeHint().height() for r in shown)
+                + ROW_GAP * (len(shown) - 1)
+                + margins.top()
+                + margins.bottom()
+            )
             self._scroll.setFixedHeight(height)
         else:
             self._scroll.setFixedHeight(0)
         self._pages.setFixedHeight(
-            self._scroll.height() if cards else self._pages.widget(0).sizeHint().height()
+            self._scroll.height() if rows else self._pages.widget(0).sizeHint().height()
         )
         self.centralWidget().adjustSize()
         self.setFixedHeight(self.centralWidget().sizeHint().height())
 
     def _tick(self) -> None:
-        """Refresh every card's code and countdown from one timer."""
-        for account_id, card in self._cards.items():
+        """Refresh every row's code and countdown from one timer."""
+        for account_id, row in self._cards.items():
             try:
                 code_view = self._manager.current_code(account_id)
             except Exception:
                 continue
-            card.update_code(code_view.code, code_view.seconds_remaining)
+            row.update_code(code_view.code, code_view.seconds_remaining)
 
     def _focus_search(self) -> None:
-        self._search.setVisible(True)
+        self._search_bar.setVisible(True)
+        self._fit_to_content()
         self._search.setFocus()
         self._search.selectAll()
 
     def _selected_id(self) -> str | None:
-        for account_id, card in self._cards.items():
-            if card.hasFocus():
+        for account_id, row in self._cards.items():
+            if row.hasFocus():
                 return account_id
         if len(self._cards) == 1:
             return next(iter(self._cards))
@@ -327,6 +363,8 @@ class MainWindow(QMainWindow):
         box.exec()
         if box.clickedButton() is remove:
             self._manager.delete(account_id)
+            self._ranks.pop(account_id, None)
+            self._rank_attempted.discard(account_id)
             self._rebuild_rows()
 
     def _copy_selected(self) -> None:
@@ -339,9 +377,9 @@ class MainWindow(QMainWindow):
         QApplication.clipboard().setText(code)
         self._copied_value = code
         timeout = self._settings.clipboard_clear_seconds
-        card = self._cards.get(account_id)
-        if card is not None:
-            card.show_copied()
+        row = self._cards.get(account_id)
+        if row is not None:
+            row.show_copied()
         if self._clipboard_clear_timer is not None:
             self._clipboard_clear_timer.stop()
         self._clipboard_clear_timer = QTimer(self)
@@ -362,9 +400,13 @@ class MainWindow(QMainWindow):
 
 
 class _RankWorker(QThread):
-    """Fetches each account's rank off the UI thread, emitting results as they land."""
+    """Fetches each account's rank off the UI thread, emitting results as they land.
 
-    loaded = pyqtSignal(str, str)
+    Emits (account_id, tier, label) for every account; tier 0 means no rank was
+    found, so the row can stop saying it's loading.
+    """
+
+    loaded = pyqtSignal(str, int, str)
 
     def __init__(self, manager: AccountManager, account_ids: list[str]):
         super().__init__()
@@ -378,13 +420,71 @@ class _RankWorker(QThread):
             except Exception:
                 rank = None
             if rank is not None and rank.tier > 0:
-                self.loaded.emit(account_id, rank.label())
+                self.loaded.emit(account_id, rank.tier, rank.label())
+            else:
+                self.loaded.emit(account_id, 0, "")
+
+
+def _icon_button(text: str, tooltip: str) -> QToolButton:
+    button = QToolButton()
+    button.setObjectName("icon")
+    button.setText(text)
+    button.setToolTip(tooltip)
+    button.setAccessibleName(tooltip)
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    return button
+
+
+def _divider() -> QFrame:
+    line = QFrame()
+    line.setObjectName("divider")
+    line.setFrameShape(QFrame.Shape.NoFrame)
+    line.setFixedHeight(1)
+    line.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+    return line
+
+
+class _Avatar(QWidget):
+    """The account's rank icon, or a quiet circle with its initial when there's none."""
+
+    SIZE = 30
+
+    def __init__(self, label: str):
+        super().__init__()
+        self._initial = (label.strip()[:1] or "?").upper()
+        self._pixmap = None
+        self.setFixedSize(self.SIZE, self.SIZE)
+
+    def set_tier(self, tier: int) -> None:
+        self._pixmap = rank_pixmap(tier)
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        c = colors()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        rect = QRectF(0, 0, self.SIZE, self.SIZE)
+        if self._pixmap is not None:
+            painter.drawPixmap(rect.toRect(), self._pixmap)
+            return
+        path = QPainterPath()
+        path.addEllipse(rect.adjusted(3, 3, -3, -3))
+        painter.fillPath(path, QColor(c["active"]))
+        painter.setPen(QPen(QColor(c["border"]), 1))
+        painter.drawPath(path)
+        painter.setPen(QColor(c["secondary"]))
+        font = painter.font()
+        font.setPixelSize(11)
+        font.setWeight(font.Weight.DemiBold)
+        painter.setFont(font)
+        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, self._initial)
 
 
 class _CountdownRing(QWidget):
-    """A thin ring that empties as the code's period runs out, seconds in the middle."""
+    """A thin ring that empties as the code's period runs out; amber near the end."""
 
-    SIZE = 34
+    SIZE = 16
 
     def __init__(self, period: int):
         super().__init__()
@@ -394,103 +494,103 @@ class _CountdownRing(QWidget):
 
     def set_remaining(self, seconds: float) -> None:
         self._remaining = seconds
+        self.setToolTip(f"New code in {max(1, math.ceil(seconds))}s")
         self.update()
 
     def paintEvent(self, _event) -> None:
         c = colors()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        rect = QRectF(2.5, 2.5, self.SIZE - 5, self.SIZE - 5)
+        rect = QRectF(1.5, 1.5, self.SIZE - 3, self.SIZE - 3)
 
-        pen = QPen(QColor(c["track"]), 3)
+        pen = QPen(QColor(c["track"]), 2)
         painter.setPen(pen)
         painter.drawEllipse(rect)
 
         fraction = max(0.0, min(1.0, self._remaining / self._period))
-        pen.setColor(QColor(c["text"]))
+        expiring = self._remaining <= EXPIRING_SECONDS
+        pen.setColor(QColor(c["warn"] if expiring else c["secondary"]))
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         painter.setPen(pen)
         painter.drawArc(rect, 90 * 16, int(fraction * 360 * 16))
 
-        painter.setPen(QColor(c["muted"]))
-        font = painter.font()
-        font.setPointSize(10)
-        font.setWeight(font.Weight.DemiBold)
-        painter.setFont(font)
-        seconds = max(1, math.ceil(self._remaining))
-        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, str(seconds))
 
+class _AccountRow(QFrame):
+    """One account: icon, name and rank on the left; code and countdown on the right."""
 
-class _AccountCard(QFrame):
     def __init__(self, view, qr_enabled, on_copy, on_qr, on_rename, on_remove):
         super().__init__()
-        self.setObjectName("card")
+        self.setObjectName("row")
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip("Click to copy")
+        self.setToolTip("Click to copy · right-click for more")
         self.setAccessibleName(f"{view.meta.label}: copy sign-in code")
         self._on_copy = on_copy
         self._last_code = ""
+        self._subtitle_text = ""
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 12, 10, 12)
-        layout.setSpacing(2)
+        self._menu = QMenu(self)
+        if qr_enabled:
+            self._menu.addAction("Approve QR sign-in…", on_qr)
+        self._menu.addAction("Rename…", on_rename)
+        self._menu.addSeparator()
+        self._menu.addAction("Remove…", on_remove)
 
-        top = QHBoxLayout()
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(10, 9, 6, 9)
+        layout.setSpacing(10)
+
+        self._avatar = _Avatar(view.meta.label)
+        layout.addWidget(self._avatar)
+
+        text = QVBoxLayout()
+        text.setSpacing(1)
         name = QLabel(view.meta.label)
         name.setTextFormat(Qt.TextFormat.PlainText)
         name.setObjectName("name")
-        more = QToolButton()
-        more.setObjectName("more")
-        more.setText("⋯")
-        more.setToolTip("More")
-        more.setAccessibleName(f"More actions for {view.meta.label}")
-        more.setCursor(Qt.CursorShape.ArrowCursor)
-        more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        menu = QMenu(more)
-        menu.addAction("Rename…", on_rename)
-        menu.addSeparator()
-        menu.addAction("Remove…", on_remove)
-        more.setMenu(menu)
-        top.addWidget(name, 1)
-        top.addWidget(more)
-        layout.addLayout(top)
+        self._subtitle = QLabel("")
+        self._subtitle.setObjectName("tertiary")
+        self._subtitle.setTextFormat(Qt.TextFormat.PlainText)
+        text.addWidget(name)
+        text.addWidget(self._subtitle)
+        layout.addLayout(text, 1)
 
-        self._rank = QLabel("")
-        self._rank.setObjectName("rank")
-        self._rank.setTextFormat(Qt.TextFormat.PlainText)
-        self._rank.setVisible(False)
-        layout.addWidget(self._rank)
-
-        middle = QHBoxLayout()
-        middle.setContentsMargins(0, 0, 6, 0)
         self._code = QLabel()
         self._code.setObjectName("code")
         self._code.setFont(code_font())
+        layout.addWidget(self._code)
+        layout.addSpacing(2)
         self._ring = _CountdownRing(view.meta.period)
-        middle.addWidget(self._code, 1)
-        middle.addWidget(self._ring)
-        layout.addLayout(middle)
+        layout.addWidget(self._ring)
 
-        bottom = QHBoxLayout()
-        self._hint = QLabel("Click to copy")
-        self._hint.setObjectName("muted")
-        bottom.addWidget(self._hint, 1)
-        if qr_enabled:
-            qr = QPushButton("QR sign-in")
-            qr.setObjectName("link")
-            qr.setCursor(Qt.CursorShape.PointingHandCursor)
-            qr.setToolTip("Approve a Riot sign-in from its QR code")
-            qr.clicked.connect(on_qr)
-            bottom.addWidget(qr)
-            bottom.addSpacing(6)
-        layout.addLayout(bottom)
+        self._more = _icon_button("⋯", "More")
+        self._more.setAccessibleName(f"More actions for {view.meta.label}")
+        self._more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self._more.setMenu(self._menu)
+        self._more.setCursor(Qt.CursorShape.ArrowCursor)
+        policy = self._more.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        self._more.setSizePolicy(policy)
+        self._more.setVisible(False)
+        layout.addWidget(self._more)
 
         self._copied_reset = QTimer(self)
         self._copied_reset.setSingleShot(True)
-        self._copied_reset.timeout.connect(self._reset_hint)
+        self._copied_reset.timeout.connect(self._reset_subtitle)
 
         self.update_code(view.code, view.seconds_remaining)
+
+    def enterEvent(self, event) -> None:
+        self._more.setVisible(True)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        if not self._menu.isVisible():
+            self._more.setVisible(False)
+        super().leaveEvent(event)
+
+    def contextMenuEvent(self, event) -> None:
+        self._menu.exec(event.globalPos())
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -509,18 +609,23 @@ class _AccountCard(QFrame):
             self._code.setText(_group(code))
         self._ring.set_remaining(seconds_remaining)
 
-    def set_rank(self, text: str) -> None:
-        self._rank.setText(text)
-        self._rank.setVisible(bool(text))
+    def set_rank(self, tier: int, text: str) -> None:
+        self._avatar.set_tier(tier)
+        self.set_subtitle(text)
+
+    def set_subtitle(self, text: str) -> None:
+        self._subtitle_text = text
+        if not self._copied_reset.isActive():
+            self._subtitle.setText(text)
 
     def show_copied(self) -> None:
-        self._hint.setText("Copied")
-        set_role(self._hint, "copied")
-        self._copied_reset.start(2500)
+        self._subtitle.setText("Copied to clipboard")
+        set_role(self._subtitle, "copied")
+        self._copied_reset.start(2000)
 
-    def _reset_hint(self) -> None:
-        self._hint.setText("Click to copy")
-        set_role(self._hint, "muted")
+    def _reset_subtitle(self) -> None:
+        self._subtitle.setText(self._subtitle_text)
+        set_role(self._subtitle, "tertiary")
 
 
 def _group(code: str) -> str:

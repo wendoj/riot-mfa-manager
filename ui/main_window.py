@@ -22,7 +22,6 @@ from PyQt6.QtWidgets import (
     QMainWindow,
     QMenu,
     QMessageBox,
-    QPushButton,
     QScrollArea,
     QSizePolicy,
     QStackedWidget,
@@ -161,20 +160,10 @@ class MainWindow(QMainWindow):
         add_row.addStretch(1)
         add_row.addWidget(add)
         add_row.addStretch(1)
-        import_btn = QPushButton("Import from another computer")
-        import_btn.setObjectName("link")
-        import_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        import_btn.clicked.connect(self._import_accounts)
-        import_row = QHBoxLayout()
-        import_row.addStretch(1)
-        import_row.addWidget(import_btn)
-        import_row.addStretch(1)
         layout.addWidget(heading)
         layout.addWidget(body)
         layout.addSpacing(14)
         layout.addLayout(add_row)
-        layout.addSpacing(6)
-        layout.addLayout(import_row)
         return page
 
     @property

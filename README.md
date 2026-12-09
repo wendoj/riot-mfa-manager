@@ -3,18 +3,24 @@
 A desktop authenticator for Riot Games accounts on Windows, macOS, and Linux.
 It generates Riot Mobile 2FA codes and keeps the secrets encrypted.
 
-## Install
+## Download
+
+Get the latest build from the
+[Releases](https://github.com/wendoj/riot-mfa-manager/releases) page. Nothing
+else needs to be installed; the browser used for Riot sign-in is built in.
+
+- **Windows:** run `RiotMFAManager.exe`.
+- **macOS:** unzip `RiotMFAManager-macOS.zip` and open `RiotMFAManager.app`.
+  The app is not notarized, so the first time, right-click it and choose
+  **Open**.
+
+## Run from source
 
 ```bash
 python -m venv .venv
 . .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -e ".[gui,browser]"
 python -m patchright install chromium
-```
-
-## Run
-
-```bash
 python -m app.main
 ```
 
@@ -44,18 +50,20 @@ pytest -m integration                       # opt-in, local mock server
 ## Build
 
 ```bash
-pip install -e ".[package]"
+pip install -e ".[gui,browser,package]"
 python packaging/build.py
 ```
 
-Produces `DesktopAuthenticator.exe` (Windows), `.app` (macOS), or a folder
-(Linux).
+Builds for the computer you run it on: `dist/RiotMFAManager.exe` on Windows,
+`dist/RiotMFAManager.app` plus `dist/RiotMFAManager-macOS.zip` on macOS. Chromium
+is bundled, so the result is large (about 300 MB). Pushing a `v*` tag builds
+both on GitHub Actions and attaches them to a release.
 
 ## Notes
 
-- Vault path: `%APPDATA%\DesktopAuthenticator` (Windows),
-  `~/Library/Application Support/DesktopAuthenticator` (macOS),
-  `$XDG_DATA_HOME/DesktopAuthenticator` (Linux).
+- Vault path: `%APPDATA%\RiotMFAManager` (Windows),
+  `~/Library/Application Support/RiotMFAManager` (macOS),
+  `$XDG_DATA_HOME/RiotMFAManager` (Linux).
 - Writes use a temp file plus `os.replace`, so a crash leaves the old vault
   intact.
 - Secrets use AES-256-GCM under a random 256-bit key stored with `keyring`

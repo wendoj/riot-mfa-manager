@@ -51,8 +51,7 @@ class BrowserAdapterRunner:
             raise CaptureError(str(exc)) from exc
         except CaptureError:
             raise
-        except Exception as exc:  # any adapter/browser failure
-            # Never leak secrets in the message; report the failure class only.
+        except Exception as exc:
             raise CaptureError(
                 "The web login did not complete; nothing was stored."
             ) from exc

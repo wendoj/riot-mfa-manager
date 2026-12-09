@@ -1,9 +1,4 @@
-"""Per-platform app-data directory resolution (R5.1, R11.2).
-
-Windows:  %APPDATA%\\AppName
-macOS:    ~/Library/Application Support/AppName
-Linux:    $XDG_DATA_HOME/AppName  or  ~/.local/share/AppName
-"""
+"""Per-platform app-data directory resolution."""
 
 from __future__ import annotations
 
@@ -23,12 +18,11 @@ def app_data_dir(app_name: str = APP_NAME) -> Path:
     if sys.platform.startswith("win"):
         base = os.environ.get("APPDATA")
         if not base:
-            # Fall back to the standard Roaming location under the user profile.
             base = str(Path.home() / "AppData" / "Roaming")
         root = Path(base) / app_name
     elif sys.platform == "darwin":
         root = Path.home() / "Library" / "Application Support" / app_name
-    else:  # Linux and other POSIX
+    else:
         xdg = os.environ.get("XDG_DATA_HOME")
         base = Path(xdg) if xdg else Path.home() / ".local" / "share"
         root = base / app_name

@@ -1,5 +1,5 @@
 """Adapter registry: discovers adapters under services/adapters/ and exposes
-them by name and capability (R4.8).
+them by name and capability.
 
 Discovery is a package scan: every module under services.adapters that defines
 a module-level `ADAPTER` (an instance) or `get_adapter()` is registered. A new
@@ -59,8 +59,6 @@ def build_default_registry() -> AdapterRegistry:
     registry.discover()
     return registry
 
-
-# --- contract checking (used by tests and at registration time) ---
 
 CAPABILITY_METHODS: dict[Capability, Iterable[str]] = {
     Capability.CAPTURE_SECRET: ("login_and_capture_secret",),

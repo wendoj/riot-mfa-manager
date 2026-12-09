@@ -7,7 +7,7 @@ without its methods fails the contract test.
 An adapter:
   - never imports Qt and never touches the vault,
   - returns a CaptureResult (and optional SessionData) from a capture,
-  - surfaces CAPTCHA/MFA to the user instead of defeating it (R4.9),
+  - surfaces CAPTCHA/MFA to the user instead of defeating it,
 """
 
 from __future__ import annotations
@@ -22,7 +22,6 @@ class ExampleAdapter:
     capabilities = {Capability.CAPTURE_SECRET}
 
     def login_and_capture_secret(self, ctx) -> CaptureResult:
-        # A template ships with no real service to automate, so it declines.
         raise CaptureError(
             "The example adapter is a template; implement login_and_capture_secret "
             "for your service."

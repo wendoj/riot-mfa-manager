@@ -14,23 +14,21 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from cryptography.hazmat.primitives import hashes
 
-KEY_LEN = 32  # AES-256
-NONCE_LEN = 12  # GCM standard nonce
+KEY_LEN = 32
+NONCE_LEN = 12
 SALT_LEN = 16
 
-# Argon2id defaults (interactive-to-sensitive range for a desktop app).
 ARGON2_TIME_COST = 3
-ARGON2_MEMORY_KIB = 64 * 1024  # 64 MiB
+ARGON2_MEMORY_KIB = 64 * 1024
 ARGON2_PARALLELISM = 4
 
-# PBKDF2 fallback.
 PBKDF2_ITERATIONS = 600_000
 
 try:
     from argon2.low_level import Type as _Argon2Type, hash_secret_raw as _argon2_raw
 
     _ARGON2_AVAILABLE = True
-except Exception:  # pragma: no cover - exercised only where argon2 is missing
+except Exception:  # pragma: no cover
     _ARGON2_AVAILABLE = False
 
 

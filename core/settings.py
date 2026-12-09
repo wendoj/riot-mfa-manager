@@ -17,8 +17,8 @@ SETTINGS_FILENAME = "settings.json"
 @dataclass
 class Settings:
     background_mode: bool = True
-    idle_lock_seconds: int = 300  # clear the key after 5 minutes idle (R5.5)
-    clipboard_clear_seconds: int = 20  # NFR 1 default
+    idle_lock_seconds: int = 300
+    clipboard_clear_seconds: int = 20
     pin_enabled: bool = False
     web_login_warning_acknowledged: bool = False
 

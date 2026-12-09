@@ -2,10 +2,10 @@
 
 Owns the Patchright lifecycle: launch, navigate, expose the page, intercept
 responses on request, and guaranteed teardown. Surfaces CAPTCHA / anti-automation
-to the user rather than defeating it (R4.9): it only pauses and waits for a human.
+to the user rather than defeating it: it only pauses and waits for a human.
 
 Patchright is an optional dependency. This module imports without it; attempting
-to launch a browser without it raises a clear error (R11.3).
+to launch a browser without it raises a clear error.
 """
 
 from __future__ import annotations
@@ -14,14 +14,14 @@ from typing import Any, Callable
 
 
 class BrowserRuntimeMissing(RuntimeError):
-    """The browser runtime (Patchright) is not installed/available (R11.3)."""
+    """The browser runtime (Patchright) is not installed/available."""
 
 
 class BrowserContext:
     """What an adapter receives: the page plus a cookie-seeded Requests session.
 
     An adapter can drive the UI via `page`, then switch to direct API calls via
-    `http` after login (R4.4). `captured_responses` collects response bodies the
+    `http` after login. `captured_responses` collects response bodies the
     adapter asked to intercept.
     """
 
@@ -33,7 +33,7 @@ class BrowserContext:
     def intercept(self, url_substring: str) -> None:
         """Record JSON/text bodies of responses whose URL contains the substring."""
 
-        def on_response(response):  # pragma: no cover - requires a live browser
+        def on_response(response):  # pragma: no cover
             try:
                 if url_substring in response.url:
                     self.captured_responses.append(
@@ -45,8 +45,8 @@ class BrowserContext:
         self.page.on("response", on_response)
 
     def seed_http_from_cookies(self) -> None:
-        """Copy the browser's cookies into the Requests session (R4.4)."""
-        cookies = self.page.context.cookies()  # pragma: no cover - live browser
+        """Copy the browser's cookies into the Requests session."""
+        cookies = self.page.context.cookies()  # pragma: no cover
         for cookie in cookies:
             self.http.cookies.set(
                 cookie["name"], cookie["value"], domain=cookie.get("domain")
@@ -79,7 +79,7 @@ class BrowserController:
     def __exit__(self, *exc: Any) -> None:
         self.stop()
 
-    def start(self) -> None:  # pragma: no cover - requires a live browser
+    def start(self) -> None:  # pragma: no cover
         try:
             from patchright.sync_api import sync_playwright
         except Exception as exc:
@@ -92,20 +92,20 @@ class BrowserController:
         self._context = self._browser.new_context()
         self._page = self._context.new_page()
 
-    def new_context(self) -> BrowserContext:  # pragma: no cover - requires a live browser
+    def new_context(self) -> BrowserContext:  # pragma: no cover
         import requests
 
         if self._page is None:
             raise BrowserRuntimeMissing("Browser was not started.")
         return BrowserContext(page=self._page, http=requests.Session())
 
-    def navigate(self, url: str) -> None:  # pragma: no cover - requires a live browser
+    def navigate(self, url: str) -> None:  # pragma: no cover
         if self._page is None:
             raise BrowserRuntimeMissing("Browser was not started.")
         self._page.goto(url)
 
     def wait_for_human(self, progress: Callable[[str], None]) -> None:  # pragma: no cover
-        """Pause and let the user resolve a CAPTCHA or MFA challenge (R4.9)."""
+        """Pause and let the user resolve a CAPTCHA or MFA challenge."""
         progress(
             "A challenge appeared in the browser. Resolve it in the window, "
             "then the flow continues."

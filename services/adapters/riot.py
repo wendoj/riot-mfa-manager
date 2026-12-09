@@ -4,7 +4,7 @@ How it works (mirrors Riot's own mobile 2FA enrolment):
 
   1. The browser opens https://account.riotgames.com/ and the user signs in
      (username, password, and the email OTP Riot sends). The app never handles
-     the credentials; the user types them in the window (R4.3).
+     the credentials; the user types them in the window.
   2. We poll the browser cookie jar until the RSO session is live: `ssid` on
      auth.riotgames.com plus `a12l-csrf-prod` on account.riotgames.com.
   3. Using those cookies via Requests, we confirm email MFA is enabled, then
@@ -18,13 +18,12 @@ CAPABILITIES: capture_secret, qr.
     (Riot rotates them on reauth, so the updated cookies are written back into
     the session blob and must be re-saved), then approves the pending QR login.
 
-Push is NOT declared. Riot push approval requires registering an FCM device and
-running a push-receiver service; that is out of this adapter's scope. Codes,
-capture, and QR sign-in all work without it.
+Push approval is out of scope: Riot requires registering an FCM device and a
+push-receiver service, which this adapter does not implement.
 
 LEGAL / ToS: automating Riot's login may violate Riot's Terms of Service and
 can lead to account suspension. The app shows a one-time warning that the user
-must acknowledge (R10.1). Use only on an account you own, with email MFA already
+must acknowledge. Use only on an account you own, with email MFA already
 enabled. This adapter is enabled by default (see ENABLED below).
 """
 
@@ -39,9 +38,9 @@ from core.totp import TotpParams
 from ..adapter import Capability, CaptureResult
 
 # Enabled: the maintainer has opted in and accepts the ToS responsibility for a
-# bundled Riot adapter (R10.3). Automating Riot's login may violate Riot's Terms
+# bundled Riot adapter. Automating Riot's login may violate Riot's Terms
 # of Service and can lead to account suspension; the app shows a one-time
-# warning the user must acknowledge (R10.1).
+# warning the user must acknowledge.
 ENABLED = True
 
 ACCOUNT_HOME = "https://account.riotgames.com/"
@@ -90,19 +89,15 @@ class RiotAdapter:
     name = "riot"
     capabilities = {Capability.CAPTURE_SECRET, Capability.QR}
 
-    # Riot Mobile MFA is SHA-1 / 6 digits / 30s.
     PARAMS = TotpParams(algorithm="SHA1", digits=6, period=30)
 
     def __init__(self, login_timeout: int = 600) -> None:
         self._login_timeout = login_timeout
 
-    # --- capture (R4) ---
-
-    def login_and_capture_secret(self, ctx) -> CaptureResult:  # pragma: no cover - live
+    def login_and_capture_secret(self, ctx) -> CaptureResult:  # pragma: no cover
         ctx.page.goto(ACCOUNT_HOME, wait_until="commit")
         account_cookies, sso_cookies, csrf = self._wait_for_session(ctx)
 
-        # Seed the Requests session with the account cookies for the API calls.
         for name, value in account_cookies.items():
             ctx.http.cookies.set(name, value, domain=ACCOUNT_HOST)
 
@@ -139,7 +134,7 @@ class RiotAdapter:
             issuer="Riot Games",
         )
 
-    def _wait_for_session(self, ctx):  # pragma: no cover - live
+    def _wait_for_session(self, ctx):  # pragma: no cover
         """Poll the browser cookie jar until the RSO session is live."""
         deadline = time.time() + self._login_timeout
         while time.time() < deadline:
@@ -155,12 +150,10 @@ class RiotAdapter:
                 return account, sso, account["a12l-csrf-prod"]
         raise CaptureError("Login did not complete in time; nothing was stored.")
 
-    def _get_json(self, ctx, url, csrf):  # pragma: no cover - live
+    def _get_json(self, ctx, url, csrf):  # pragma: no cover
         resp = ctx.http.get(url, headers=_api_headers(csrf), timeout=15)
         resp.raise_for_status()
         return resp.json()
-
-    # --- QR sign-in (R9) ---
 
     def qr_sign_in(self, session: SessionData, payload: str) -> None:  # pragma: no cover
         """Approve a Riot QR login using the stored SSO cookies.
@@ -174,7 +167,6 @@ class RiotAdapter:
         sso = (session.blob or {}).get("sso") or {}
         access_token = _mint_access_token(sso)
         if not access_token:
-            # Riot may have rotated cookies; persist whatever is left and signal.
             raise ReAuthRequired("Riot session expired; sign in again.")
 
         suuid, cluster = _parse_qr_login(payload)
@@ -187,7 +179,6 @@ class RiotAdapter:
             "Accept": "application/json",
             "User-Agent": _RSO_AUTH_UA,
         }
-        # Confirm the pending request, then approve it.
         info = requests.get(
             f"{RSO_AUTH_HOST}/api/v1/session/info?suuid={suuid}&cluster={cluster}",
             headers=headers,
@@ -204,8 +195,6 @@ class RiotAdapter:
         )
         approve.raise_for_status()
 
-
-# --- module-level helpers (pure; unit-testable without a browser) ---
 
 def _email_mfa_enabled(factors) -> bool:
     items = factors if isinstance(factors, list) else (factors or {}).get("factors", [])
@@ -242,7 +231,7 @@ def _parse_qr_login(text: str):
     return None, None
 
 
-def _mint_access_token(sso_cookies: dict):  # pragma: no cover - live network
+def _mint_access_token(sso_cookies: dict):  # pragma: no cover
     """Mint a fresh RSO access token from stored SSO cookies.
 
     Returns the token, or None if the session has expired. Riot rotates the SSO

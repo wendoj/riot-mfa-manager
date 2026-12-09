@@ -17,8 +17,6 @@ from core.totp import TotpParams
 
 from ..adapter import Capability, CaptureResult
 
-# The enrolment endpoint the mock server exposes; an adapter for a real service
-# would point this at that service's MFA enrolment response.
 ENROLL_URL_SUBSTRING = "/mfa/enroll"
 
 
@@ -27,7 +25,6 @@ class GenericTotpAdapter:
     capabilities = {Capability.CAPTURE_SECRET}
 
     def __init__(self, base_url: str | None = None) -> None:
-        # base_url lets tests point at a local mock server.
         self.base_url = base_url
 
     @property
@@ -35,19 +32,14 @@ class GenericTotpAdapter:
         base = self.base_url or "http://localhost:8765"
         return f"{base}/login"
 
-    def login_and_capture_secret(self, ctx) -> CaptureResult:  # pragma: no cover - live
+    def login_and_capture_secret(self, ctx) -> CaptureResult:  # pragma: no cover
         ctx.intercept(ENROLL_URL_SUBSTRING)
         ctx.page.goto(self.login_url)
-        # The human completes the login form in the browser window; when the
-        # service returns the enrolment payload, we parse it below.
         ctx.page.wait_for_url(re.compile(r".*/mfa/.*"), timeout=120_000)
         return self._parse_captured(ctx)
 
     def _parse_captured(self, ctx) -> CaptureResult:
-        """Extract the secret from an intercepted enrolment response.
-
-        Factored out so tests can exercise parsing without a live browser.
-        """
+        """Extract the secret from an intercepted enrolment response."""
         for response in ctx.captured_responses:
             if ENROLL_URL_SUBSTRING in response.get("url", ""):
                 payload = _parse_body(response["body"])

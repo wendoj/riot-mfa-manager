@@ -1,4 +1,4 @@
-"""Optional push and QR operations routed through adapters (R8, R9).
+"""Optional push and QR operations routed through adapters.
 
 These helpers sit in the service layer (not the core) because they touch the
 network via adapters. They report re-auth-required when a stored session is

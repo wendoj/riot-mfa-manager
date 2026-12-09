@@ -7,6 +7,7 @@ layer via an injected AdapterRunner so the core stays free of browser imports.
 from __future__ import annotations
 
 import uuid
+from pathlib import Path
 from typing import Callable
 
 from . import totp as totp_engine
@@ -14,10 +15,11 @@ from .adapter_runner import AdapterRunner
 from .errors import SessionExpiredError
 from .models import Account, AccountMeta, AccountView, CodeView
 from .totp import TotpParams
-from .vault import Vault
+from .vault import ConflictPolicy, ImportReport, Vault
 
 RIOT_ADAPTER = "riot"
 DEFAULT_LABEL = "Riot account"
+MIN_TRANSFER_PASSWORD = 8
 
 
 class AccountManager:
@@ -163,6 +165,26 @@ class AccountManager:
 
     def delete(self, account_id: str) -> None:
         self._vault.delete_account(account_id)
+
+    def export_accounts(self, path: Path, password: str) -> int:
+        """Write every account to a password-protected file for another computer.
+
+        Returns the number of accounts written.
+        """
+        if len(password or "") < MIN_TRANSFER_PASSWORD:
+            raise ValueError(
+                f"Use a password of at least {MIN_TRANSFER_PASSWORD} characters."
+            )
+        self._vault.export_encrypted(Path(path), password)
+        return len(self._vault.list_accounts())
+
+    def import_accounts(self, path: Path, password: str) -> ImportReport:
+        """Add the accounts from an exported file.
+
+        Accounts already on this computer are left as they are. Raises
+        ImportError_ on a wrong password or a damaged file, changing nothing.
+        """
+        return self._vault.import_encrypted(Path(path), password, ConflictPolicy.SKIP)
 
     def available_adapters(self) -> list[str]:
         if self._runner is None:

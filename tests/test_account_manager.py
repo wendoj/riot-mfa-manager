@@ -187,3 +187,40 @@ def test_approve_qr_without_session_raises(tmp_path):
     assert not mgr.supports_qr(account_id)
     with pytest.raises(SessionExpiredError):
         mgr.approve_qr(account_id, "suuid:euw1")
+
+
+def test_export_import_accounts_between_computers(tmp_path):
+    from core.vault import Vault
+
+    src = AccountManager(Vault.create(tmp_path / "a.json", bytes(range(32))))
+    src.add_manual("Main", "Riot Games", "JBSWY3DPEHPK3PXP")
+    out = tmp_path / "accounts.rmfa"
+    assert src.export_accounts(out, "long-password") == 1
+
+    dst = AccountManager(Vault.create(tmp_path / "b.json", bytes(range(1, 33))))
+    report = dst.import_accounts(out, "long-password")
+    assert report.added == 1
+    assert dst.accounts()[0].code == src.accounts()[0].code
+
+    again = dst.import_accounts(out, "long-password")
+    assert again.skipped == 1 and len(dst.accounts()) == 1
+
+
+def test_export_rejects_short_password(tmp_path):
+    from core.vault import Vault
+
+    mgr = AccountManager(Vault.create(tmp_path / "a.json", bytes(range(32))))
+    with pytest.raises(ValueError):
+        mgr.export_accounts(tmp_path / "x.rmfa", "short")
+    assert not (tmp_path / "x.rmfa").exists()
+
+
+def test_import_rejects_non_export_file(tmp_path):
+    from core.errors import ImportError_
+    from core.vault import Vault
+
+    junk = tmp_path / "junk.rmfa"
+    junk.write_text("[1, 2, 3]")
+    mgr = AccountManager(Vault.create(tmp_path / "a.json", bytes(range(32))))
+    with pytest.raises(ImportError_):
+        mgr.import_accounts(junk, "whatever-pw")

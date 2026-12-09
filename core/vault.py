@@ -272,7 +272,7 @@ class Vault:
             accounts = snapshot["accounts"]
         except InvalidTag as exc:
             raise ImportError_("Backup password is wrong or the file is corrupt.") from exc
-        except (KeyError, ValueError, json.JSONDecodeError) as exc:
+        except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
             raise ImportError_("Backup file is corrupt.") from exc
 
         import copy

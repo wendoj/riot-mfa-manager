@@ -21,7 +21,8 @@ hidden = (
     + ["argon2", "cryptography", "pyotp", "requests"]
 )
 
-datas = collect_data_files("patchright")
+icons = project_root / "packaging" / "icon"
+datas = collect_data_files("patchright") + [(str(icons / "icon.png"), "icon")]
 
 a = Analysis(
     [str(project_root / "app" / "main.py")],
@@ -51,6 +52,7 @@ if sys.platform == "darwin":
     app = BUNDLE(
         coll,
         name=f"{NAME}.app",
+        icon=str(icons / "icon.icns"),
         bundle_identifier="com.riotmfamanager.app",
         info_plist={
             "CFBundleDisplayName": "Riot MFA Manager",
@@ -69,4 +71,5 @@ else:
         console=False,
         upx=False,
         runtime_tmpdir=None,
+        icon=str(icons / "icon.ico"),
     )

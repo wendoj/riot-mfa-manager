@@ -27,7 +27,14 @@ def _build_runner():
         return None
 
 
+def _icon_path() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(getattr(sys, "_MEIPASS", "")) / "icon" / "icon.png"
+    return Path(__file__).resolve().parent.parent / "packaging" / "icon" / "icon.png"
+
+
 def run_gui(vault_path: Path | None = None) -> int:
+    from PyQt6.QtGui import QIcon
     from PyQt6.QtWidgets import QApplication, QMessageBox
 
     from core.errors import UnlockError
@@ -38,6 +45,7 @@ def run_gui(vault_path: Path | None = None) -> int:
 
     app = QApplication(sys.argv)
     app.setApplicationName(theme.APP_NAME)
+    app.setWindowIcon(QIcon(str(_icon_path())))
     theme.apply(app)
 
     settings = Settings.load()

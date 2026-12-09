@@ -2,10 +2,9 @@
 #
 # Build with:  python packaging/build.py
 #
-# Windows and Linux get a single executable that drives the system's Edge or
-# Chrome. macOS gets RiotMFAManager.app; build.py copies Chromium into it after
-# this spec runs, because Chromium.app's symlinks do not survive PyInstaller's
-# data copy.
+# Windows and Linux get a single executable; macOS gets RiotMFAManager.app. No
+# browser is bundled: the app drives Edge on Windows, Chrome on macOS if
+# installed, or downloads Chromium once on first sign-in.
 # The vault is never bundled; it lives in the per-platform app-data folder.
 
 import sys

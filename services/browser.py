@@ -11,30 +11,64 @@ to launch a browser without it raises a clear error.
 from __future__ import annotations
 
 import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Callable
 
 
-def _browser_channel() -> str | None:
-    """Pick the browser for a packaged build.
+_CHROME_APPS = (
+    Path("/Applications/Google Chrome.app"),
+    Path.home() / "Applications" / "Google Chrome.app",
+)
 
-    The macOS app ships Chromium; point Patchright at it. The Windows app ships
-    none and uses Microsoft Edge, which every Windows 10 and 11 PC has. When
-    run from source, Patchright's own Chromium is used.
+
+def _has_chrome() -> bool:
+    if sys.platform == "darwin":
+        return any(app.exists() for app in _CHROME_APPS)
+    return any(shutil.which(name) for name in ("google-chrome", "google-chrome-stable"))
+
+
+def prepare_browser(progress: Callable[[str], None]) -> str | None:
+    """Pick the browser to drive and return its Patchright channel.
+
+    Run from source, Patchright's own Chromium is used. A packaged build ships
+    no browser: Windows uses Microsoft Edge, which every Windows 10 and 11 PC
+    has; macOS and Linux use Google Chrome if installed, otherwise Chromium is
+    downloaded once into the app-data folder.
     """
     if not getattr(sys, "frozen", False):
         return None
-    roots = [
-        Path(getattr(sys, "_MEIPASS", "")),
-        Path(sys.executable).resolve().parent.parent / "Resources",
-    ]
-    for root in roots:
-        browsers = root / "ms-playwright"
-        if browsers.is_dir():
-            os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(browsers))
-            return None
-    return "msedge" if sys.platform.startswith("win") else "chrome"
+    if sys.platform.startswith("win"):
+        return "msedge"
+    if _has_chrome():
+        return "chrome"
+
+    from core.paths import app_data_dir
+
+    browsers = app_data_dir() / "browsers"
+    os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browsers)
+    if not any(browsers.glob("chromium-*/INSTALLATION_COMPLETE")):
+        progress("Downloading the sign-in browser. This happens once and takes a minute…")
+        _download_chromium()
+    return None
+
+
+def _download_chromium() -> None:  # pragma: no cover
+    from patchright._impl._driver import compute_driver_executable, get_driver_env
+
+    node, cli = compute_driver_executable()
+    result = subprocess.run(
+        [node, cli, "install", "chromium", "--no-shell"],
+        env=get_driver_env(),
+        capture_output=True,
+    )
+    if result.returncode != 0:
+        raise BrowserRuntimeMissing(
+            "Couldn't download the sign-in browser. Check your internet "
+            "connection and try again, or install Google Chrome."
+        )
 
 
 class BrowserRuntimeMissing(RuntimeError):
@@ -80,8 +114,9 @@ class BrowserContext:
 class BrowserController:
     """Owns a Patchright browser for the duration of a capture."""
 
-    def __init__(self, headless: bool = False) -> None:
+    def __init__(self, headless: bool = False, channel: str | None = None) -> None:
         self._headless = headless
+        self._channel = channel
         self._playwright = None
         self._browser = None
         self._context = None
@@ -104,7 +139,6 @@ class BrowserController:
         self.stop()
 
     def start(self) -> None:  # pragma: no cover
-        channel = _browser_channel()
         try:
             from patchright.sync_api import sync_playwright
         except Exception as exc:
@@ -114,7 +148,7 @@ class BrowserController:
             ) from exc
         self._playwright = sync_playwright().start()
         self._browser = self._playwright.chromium.launch(
-            headless=self._headless, channel=channel
+            headless=self._headless, channel=self._channel
         )
         self._context = self._browser.new_context()
         self._page = self._context.new_page()

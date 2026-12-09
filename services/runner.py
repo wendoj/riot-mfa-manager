@@ -13,7 +13,7 @@ from core.errors import CaptureError, SessionExpiredError
 from core.models import SessionData
 
 from .adapter import Capability
-from .browser import BrowserController, BrowserRuntimeMissing
+from .browser import BrowserController, BrowserRuntimeMissing, prepare_browser
 from .registry import AdapterRegistry
 
 
@@ -43,9 +43,10 @@ class BrowserAdapterRunner:
                 f"Adapter {adapter_name!r} cannot capture a secret."
             )
 
-        progress("Opening the sign-in window…")
         try:
-            with BrowserController(headless=self._headless) as controller:
+            channel = prepare_browser(progress)
+            progress("Opening the sign-in window…")
+            with BrowserController(headless=self._headless, channel=channel) as controller:
                 ctx = controller.new_context()
                 progress("Sign in to Riot in the browser window that just opened.")
                 result = adapter.login_and_capture_secret(ctx)

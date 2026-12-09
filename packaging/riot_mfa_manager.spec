@@ -1,75 +1,71 @@
-# PyInstaller spec — builds a standalone executable for the host OS.
+# PyInstaller spec: one self-contained app for the host OS.
 #
-# Build:  pyinstaller packaging/desktop_authenticator.spec
+# Build with:  python packaging/build.py
 #
-# The vault is NOT bundled; it is resolved at runtime to the per-platform
-# app-data directory. The Patchright browser runtime is fetched with
-# `patchright install chromium` and bundled via the collected data, or the app
-# reports a clear error if it is missing.
+# Windows and Linux get a single executable with Chromium inside. macOS gets
+# RiotMFAManager.app; build.py copies Chromium into it after this spec runs,
+# because Chromium.app's symlinks do not survive PyInstaller's data copy.
+# The vault is never bundled; it lives in the per-platform app-data folder.
 
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_submodules, collect_data_files
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
-block_cipher = None
-
+NAME = "RiotMFAManager"
 project_root = Path(SPECPATH).parent
+browsers = project_root / "build" / "ms-playwright"
 
 hidden = (
-    collect_submodules("services.adapters")
-    + collect_submodules("PyQt6")
+    collect_submodules("services")
     + collect_submodules("keyring.backends")
     + ["argon2", "cryptography", "pyotp", "requests"]
 )
 
-datas = []
-try:
-    datas += collect_data_files("patchright")
-except Exception:
-    pass
+datas = collect_data_files("patchright")
+if sys.platform != "darwin" and browsers.is_dir():
+    datas.append((str(browsers), "ms-playwright"))
 
 a = Analysis(
     [str(project_root / "app" / "main.py")],
     pathex=[str(project_root)],
-    binaries=[],
     datas=datas,
     hiddenimports=hidden,
-    hookspath=[],
-    runtime_hooks=[],
-    excludes=[],
-    cipher=block_cipher,
+    excludes=["tkinter", "pytest", "PyQt6.QtWebEngineCore", "PyQt6.QtQml", "PyQt6.QtQuick"],
     noarchive=False,
 )
-
-pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
-
-exe = EXE(
-    pyz,
-    a.scripts,
-    [],
-    exclude_binaries=True,
-    name="DesktopAuthenticator",
-    debug=False,
-    bootloader_ignore_signals=False,
-    strip=False,
-    upx=True,
-    console=False,
-)
-
-coll = COLLECT(
-    exe,
-    a.binaries,
-    a.datas,
-    strip=False,
-    upx=True,
-    name="DesktopAuthenticator",
-)
+pyz = PYZ(a.pure, a.zipped_data)
 
 if sys.platform == "darwin":
+    exe = EXE(
+        pyz,
+        a.scripts,
+        [],
+        exclude_binaries=True,
+        name=NAME,
+        console=False,
+        upx=False,
+    )
+    coll = COLLECT(exe, a.binaries, a.datas, name=NAME, upx=False)
     app = BUNDLE(
         coll,
-        name="DesktopAuthenticator.app",
-        icon=None,
-        bundle_identifier="com.example.desktopauthenticator",
+        name=f"{NAME}.app",
+        bundle_identifier="com.riotmfamanager.app",
+        info_plist={
+            "CFBundleDisplayName": "Riot MFA Manager",
+            "NSHighResolutionCapable": True,
+            "NSRequiresAquaSystemAppearance": False,
+        },
+    )
+else:
+    exe = EXE(
+        pyz,
+        a.scripts,
+        a.binaries,
+        a.datas,
+        [],
+        name=NAME,
+        console=False,
+        upx=False,
+        runtime_tmpdir=None,
     )

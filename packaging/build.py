@@ -1,37 +1,64 @@
-"""Cross-platform packaging helper.
+"""Build one self-contained app for the host OS: python packaging/build.py
 
-Runs PyInstaller with the shared spec on the host OS. On any platform:
-    python packaging/build.py
+1. Download Chromium into build/ms-playwright so it can be bundled.
+2. Run PyInstaller with the spec.
+3. On macOS, copy Chromium into the .app, re-sign it ad hoc, and zip it.
 
-Steps:
-  1. Ensure the browser runtime is fetched (Patchright) so it can be bundled.
-  2. Run PyInstaller against the spec.
-The vault is never bundled; it resolves to the per-platform app-data dir.
+Output is in dist/: RiotMFAManager.exe on Windows, RiotMFAManager.app and
+RiotMFAManager-macOS.zip on macOS, RiotMFAManager on Linux.
 """
 
 from __future__ import annotations
 
+import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-SPEC = Path(__file__).parent / "desktop_authenticator.spec"
+ROOT = Path(__file__).resolve().parent.parent
+SPEC = ROOT / "packaging" / "riot_mfa_manager.spec"
+BROWSERS = ROOT / "build" / "ms-playwright"
+DIST = ROOT / "dist"
+NAME = "RiotMFAManager"
 
 
-def _run(cmd: list[str]) -> int:
-    print("+", " ".join(cmd))
-    return subprocess.call(cmd)
+def _run(cmd: list[str], **kwargs) -> None:
+    print("+", " ".join(cmd), flush=True)
+    subprocess.run(cmd, check=True, **kwargs)
+
+
+def fetch_chromium() -> None:
+    env = dict(os.environ, PLAYWRIGHT_BROWSERS_PATH=str(BROWSERS))
+    _run([sys.executable, "-m", "patchright", "install", "chromium", "--no-shell"], env=env)
+    for leftover in BROWSERS.glob("chromium_headless_shell-*"):
+        shutil.rmtree(leftover)
+
+
+def finish_macos_app() -> None:
+    app = DIST / f"{NAME}.app"
+    target = app / "Contents" / "Resources" / "ms-playwright"
+    if target.exists():
+        shutil.rmtree(target)
+    shutil.copytree(BROWSERS, target, symlinks=True)
+    _run(["codesign", "--force", "--deep", "--sign", "-", str(app)])
+    archive = DIST / f"{NAME}-macOS.zip"
+    archive.unlink(missing_ok=True)
+    _run(["ditto", "-c", "-k", "--keepParent", str(app), str(archive)])
 
 
 def main() -> int:
-    patchright_rc = _run([sys.executable, "-m", "patchright", "install", "chromium"])
-    if patchright_rc != 0:
-        print(
-            "warning: could not fetch the browser runtime; the packaged app will "
-            "report that web-login capture is unavailable until it is installed."
-        )
-
-    return _run([sys.executable, "-m", "PyInstaller", "--noconfirm", str(SPEC)])
+    fetch_chromium()
+    _run([
+        sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
+        "--distpath", str(DIST), "--workpath", str(ROOT / "build" / "pyinstaller"),
+        str(SPEC),
+    ])
+    if sys.platform == "darwin":
+        shutil.rmtree(DIST / NAME, ignore_errors=True)
+        finish_macos_app()
+    print(f"Done: {DIST}")
+    return 0
 
 
 if __name__ == "__main__":

@@ -10,7 +10,25 @@ to launch a browser without it raises a clear error.
 
 from __future__ import annotations
 
+import os
+import sys
+from pathlib import Path
 from typing import Any, Callable
+
+
+def _use_bundled_browsers() -> None:
+    """Point Patchright at the Chromium shipped inside a packaged build."""
+    if not getattr(sys, "frozen", False):
+        return
+    roots = [
+        Path(getattr(sys, "_MEIPASS", "")),
+        Path(sys.executable).resolve().parent.parent / "Resources",
+    ]
+    for root in roots:
+        browsers = root / "ms-playwright"
+        if browsers.is_dir():
+            os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(browsers))
+            return
 
 
 class BrowserRuntimeMissing(RuntimeError):
@@ -80,6 +98,7 @@ class BrowserController:
         self.stop()
 
     def start(self) -> None:  # pragma: no cover
+        _use_bundled_browsers()
         try:
             from patchright.sync_api import sync_playwright
         except Exception as exc:

@@ -3,13 +3,13 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "desktop-authenticator"
+name = "riot-mfa-manager"
 version = "0.1.0"
 description = "Desktop authenticator for Riot Games accounts with an encrypted local vault"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-authors = [{ name = "Desktop Authenticator maintainers" }]
+authors = [{ name = "Riot MFA Manager maintainers" }]
 dependencies = [
     "pyotp>=2.9",
     "cryptography>=42.0",
@@ -31,11 +31,11 @@ dev = [
     "pytest-qt>=4.4",
 ]
 package = [
-    "pyinstaller>=6.3",
+    "pyinstaller>=6.16",
 ]
 
 [project.scripts]
-desktop-authenticator = "app.main:main"
+riot-mfa-manager = "app.main:main"
 
 [tool.setuptools]
 packages = ["app", "core", "services", "services.adapters", "ui"]

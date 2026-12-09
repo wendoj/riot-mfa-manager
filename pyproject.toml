@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "desktop-authenticator"
+version = "0.1.0"
+description = "Cross-platform desktop 2FA manager with an encrypted local vault"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Desktop Authenticator maintainers" }]
+dependencies = [
+    "pyotp>=2.9",
+    "cryptography>=42.0",
+    "argon2-cffi>=23.1",
+    "requests>=2.31",
+]
+
+[project.optional-dependencies]
+gui = [
+    "PyQt6>=6.6",
+]
+browser = [
+    "patchright>=1.40",
+]
+dev = [
+    "pytest>=8.0",
+    "pytest-qt>=4.4",
+]
+package = [
+    "pyinstaller>=6.3",
+]
+
+[project.scripts]
+desktop-authenticator = "app.main:main"
+
+[tool.setuptools]
+packages = ["app", "core", "services", "services.adapters", "ui"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "qt: tests that require PyQt6 (GUI).",
+    "browser: tests that require a browser runtime (Patchright).",
+    "integration: opt-in tests that hit the network or a local server.",
+]
+# Headless default: exclude Qt, browser, and integration suites.
+addopts = "-m 'not qt and not browser and not integration'"
+filterwarnings = [
+    "ignore:.*OTP secret.*:UserWarning",
+]

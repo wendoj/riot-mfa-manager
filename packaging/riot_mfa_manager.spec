@@ -3,14 +3,13 @@
 # Build with:  python packaging/build.py
 #
 # Windows and Linux get a single executable; macOS gets RiotMFAManager.app. No
-# browser is bundled: the app drives Edge on Windows, Chrome on macOS if
-# installed, or downloads Chromium once on first sign-in.
+# browser is bundled: the app drives the user's own Chrome, Edge or Brave.
 # The vault is never bundled; it lives in the per-platform app-data folder.
 
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_submodules
 
 NAME = "RiotMFAManager"
 project_root = Path(SPECPATH).parent
@@ -18,11 +17,11 @@ project_root = Path(SPECPATH).parent
 hidden = (
     collect_submodules("services")
     + collect_submodules("keyring.backends")
-    + ["argon2", "cryptography", "pyotp", "requests"]
+    + ["argon2", "cryptography", "pyotp", "requests", "websocket"]
 )
 
 icons = project_root / "packaging" / "icon"
-datas = collect_data_files("patchright") + [(str(icons / "icon.png"), "icon")]
+datas = [(str(icons / "icon.png"), "icon")]
 ui_assets = project_root / "ui" / "assets"
 datas += [
     (str(ui_assets / "ranks"), "ui/assets/ranks"),

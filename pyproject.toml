@@ -24,7 +24,7 @@ gui = [
     "zxing-cpp>=2.2",
 ]
 browser = [
-    "patchright>=1.40",
+    "websocket-client>=1.7",
 ]
 dev = [
     "pytest>=8.0",

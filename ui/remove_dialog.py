@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import QDialog, QLabel, QProgressBar, QWidget
 
 from core.account_manager import AccountManager
 
-from .theme import confirm, dialog_layout
+from .theme import confirm, dialog_layout, fit_height
 
 
 def remove_account(manager: AccountManager, account_id: str, label: str, parent: QWidget) -> bool:
@@ -77,9 +77,13 @@ class TurnOffDialog(QDialog):
         layout.addWidget(bar)
 
         self._worker = _TurnOffWorker(manager, account_id)
-        self._worker.progress.connect(self._status.setText)
+        self._worker.progress.connect(self._set_status)
         self._worker.done.connect(self._finish)
         self._worker.start()
+
+    def _set_status(self, text: str) -> None:
+        self._status.setText(text)
+        fit_height(self)
 
     def _finish(self, was_on: bool, error: str) -> None:
         self.was_on = was_on

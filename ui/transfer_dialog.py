@@ -22,7 +22,7 @@ from PyQt6.QtWidgets import (
 from core.account_manager import MIN_TRANSFER_PASSWORD, AccountManager
 from core.errors import ImportError_
 
-from .theme import dialog_buttons, dialog_layout, primary_button, set_role
+from .theme import dialog_buttons, dialog_layout, fit_height, primary_button, set_role
 
 FILE_FILTER = "Riot MFA Manager accounts (*.rmfa);;All files (*)"
 DEFAULT_FILE_NAME = "riot-mfa-accounts.rmfa"
@@ -68,6 +68,7 @@ class _TransferDialog(QDialog):
         self._status.setText(text)
         set_role(self._status, role)
         self._status.setVisible(bool(text))
+        fit_height(self)
 
     def _run(self) -> None:  # pragma: no cover - overridden
         raise NotImplementedError

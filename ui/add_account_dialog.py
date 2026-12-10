@@ -19,7 +19,7 @@ from core.account_manager import RIOT_ADAPTER, AccountManager
 from core.errors import CaptureError
 from core.settings import Settings
 
-from .theme import dialog_buttons, dialog_layout, primary_button, set_role
+from .theme import dialog_buttons, dialog_layout, fit_height, primary_button, set_role
 
 TOS_TEXT = (
     "Automating Riot's sign-in may break Riot's Terms of Service and could get "
@@ -142,6 +142,7 @@ class AddRiotAccountDialog(QDialog):
         self._status.setText(text)
         set_role(self._status, role)
         self._status.setVisible(bool(text))
+        fit_height(self)
 
     def _start(self) -> None:
         if self._tos is not None and not self._tos.isChecked():

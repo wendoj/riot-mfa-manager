@@ -22,7 +22,7 @@ from PyQt6.QtWidgets import (
 from core.account_manager import AccountManager
 from core.errors import CaptureError, SessionExpiredError
 
-from .theme import dialog_buttons, dialog_layout, primary_button, set_role
+from .theme import dialog_buttons, dialog_layout, fit_height, primary_button, set_role
 
 
 NO_DECODER = (
@@ -106,6 +106,7 @@ class QrSignInDialog(QDialog):
         self._status.setText(text)
         set_role(self._status, role)
         self._status.setVisible(bool(text))
+        fit_height(self)
 
     def _on_text_changed(self, text: str) -> None:
         if not self._done:

@@ -350,6 +350,23 @@ def dialog_layout(dialog: QDialog) -> QVBoxLayout:
     return layout
 
 
+def fit_height(dialog: QDialog) -> None:
+    """Grow the dialog so wrapped text set after it was built isn't clipped.
+
+    Qt sizes a top-level dialog once and ignores height-for-width afterwards,
+    so a long status or error line would otherwise keep its old height.
+    """
+    layout = dialog.layout()
+    if layout is None:
+        return
+    layout.activate()
+    width = dialog.width()
+    needed = layout.totalHeightForWidth(width) if layout.hasHeightForWidth() else -1
+    needed = max(needed, layout.totalMinimumSize().height())
+    if needed > dialog.height():
+        dialog.resize(width, needed)
+
+
 class ConfirmDialog(QDialog):
     """A two-button question in the app's style: Cancel and one action."""
 
@@ -373,6 +390,10 @@ class ConfirmDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        fit_height(self)
 
 
 def confirm(parent, title: str, heading: str, body: str, action: str) -> bool:

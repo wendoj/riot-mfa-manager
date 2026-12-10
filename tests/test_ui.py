@@ -235,3 +235,15 @@ def test_saved_rank_shows_at_launch_and_only_changes_are_written(qtbot, manager)
     window._on_rank_loaded(account_id, 15, "Platinum 1 · 62 RR")
     assert row._subtitle.text() == "Platinum 1 · 62 RR"
     assert manager.cached_rank(account_id) == (15, "Platinum 1 · 62 RR")
+
+
+def test_long_error_is_not_clipped(qtbot, manager):
+    from ui.add_account_dialog import AddRiotAccountDialog
+
+    manager.available_adapters = lambda: ["riot"]
+    dialog = AddRiotAccountDialog(manager, Settings(web_login_warning_acknowledged=True))
+    qtbot.addWidget(dialog)
+    dialog.show()
+    dialog._on_failure("Riot refused the request. " * 12)
+    label = dialog._status
+    assert label.height() >= label.heightForWidth(label.width())

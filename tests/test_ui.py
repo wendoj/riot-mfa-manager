@@ -212,3 +212,26 @@ def test_turn_off_dialog_reports_success_and_failure(qtbot):
     qtbot.addWidget(failed)
     failed.exec()
     assert failed.error == "Riot refused"
+
+
+def test_saved_rank_shows_at_launch_and_only_changes_are_written(qtbot, manager):
+    from ui.main_window import MainWindow
+
+    account_id = manager.accounts()[0].meta.id
+    manager.save_rank(account_id, 15, "Platinum 1 · 40 RR")
+    manager.supports_qr = lambda _aid: True  # pretend a session exists
+    manager.get_rank = lambda _aid: None  # keep the background refresh offline
+
+    window = MainWindow(manager, Settings())
+    qtbot.addWidget(window)
+    row = window._cards[account_id]
+    assert row._subtitle.text() == "Platinum 1 · 40 RR"
+
+    saved = []
+    original = manager.save_rank
+    manager.save_rank = lambda *a: saved.append(a) or original(*a)
+    window._on_rank_loaded(account_id, 15, "Platinum 1 · 40 RR")
+    assert saved == []
+    window._on_rank_loaded(account_id, 15, "Platinum 1 · 62 RR")
+    assert row._subtitle.text() == "Platinum 1 · 62 RR"
+    assert manager.cached_rank(account_id) == (15, "Platinum 1 · 62 RR")

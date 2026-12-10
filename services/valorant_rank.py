@@ -9,8 +9,9 @@ Display only. Given the SSO cookies the Riot adapter already saves, this:
   5. GETs pd.{shard}.a.pvp.net/mmr/v1/players/{puuid} and reads the tier + RR.
 
 Every network failure returns None so the authenticator never breaks over a
-rank that couldn't be loaded. Nothing here is persisted; the result is shown
-and discarded. No account identity (email, name) is ever sent off Riot's own
+rank that couldn't be loaded. Nothing here is persisted; the window saves the
+last rank it showed (see Vault.set_cached_rank) so it can show it straight away
+next launch. No account identity (email, name) is ever sent off Riot's own
 hosts; the one third-party call (the client version) carries no account data.
 """
 

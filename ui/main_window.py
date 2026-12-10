@@ -194,6 +194,10 @@ class MainWindow(QMainWindow):
                 on_rename=lambda aid=account_id: self._rename(aid),
                 on_remove=lambda aid=account_id: self._remove(aid),
             )
+            if account_id not in self._ranks:
+                cached = self._manager.cached_rank(account_id)
+                if cached is not None:
+                    self._ranks[account_id] = cached
             if not has_session:
                 row.set_subtitle(NO_SESSION_TEXT)
             elif account_id in self._ranks:
@@ -234,7 +238,13 @@ class MainWindow(QMainWindow):
             if row is not None:
                 row.set_subtitle(NO_RANK_TEXT)
             return
+        if self._ranks.get(account_id) == (tier, label):
+            return  # unchanged: no repaint, no disk write
         self._ranks[account_id] = (tier, label)
+        try:
+            self._manager.save_rank(account_id, tier, label)
+        except Exception:
+            pass  # the rank is display only; failing to save it must not break the UI
         if row is not None:
             row.set_rank(tier, label)
 

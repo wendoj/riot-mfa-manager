@@ -19,6 +19,6 @@ def browser_runtime_status() -> tuple[bool, str]:
     if BrowserController.runtime_available():
         return True, "Browser runtime is available."
     return False, (
-        "The browser runtime is not installed. 'Add via web login' is disabled. "
-        "Install the browser extra and run the Patchright install step to enable it."
+        "Riot sign-in needs Google Chrome, Microsoft Edge or Brave. 'Add via web "
+        "login' is disabled until one is installed."
     )

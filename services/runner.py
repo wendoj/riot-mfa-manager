@@ -44,9 +44,9 @@ class BrowserAdapterRunner:
             )
 
         try:
-            channel = prepare_browser(progress)
+            browser = prepare_browser(progress)
             progress("Opening the sign-in window…")
-            with BrowserController(headless=self._headless, channel=channel) as controller:
+            with BrowserController(headless=self._headless, browser=browser) as controller:
                 ctx = controller.new_context()
                 progress("Sign in to Riot in the browser window that just opened.")
                 result = adapter.login_and_capture_secret(ctx)
@@ -82,9 +82,9 @@ class BrowserAdapterRunner:
         if turn_off is None:
             raise CaptureError("Turning off 2FA isn't available for this account.")
         try:
-            channel = prepare_browser(progress)
+            browser = prepare_browser(progress)
             progress("Opening Riot…")
-            with BrowserController(headless=self._headless, channel=channel) as controller:
+            with BrowserController(headless=self._headless, browser=browser) as controller:
                 ctx = controller.new_context()
                 progress("Turning off Riot Mobile 2FA. Sign in if the window asks you to.")
                 return bool(turn_off(ctx, session))

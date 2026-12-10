@@ -349,7 +349,7 @@ def _unique(values) -> list[str]:
 
 
 class _BrowserResponse:
-    """Adapts a Playwright APIResponse to the status_code/json() shape used here."""
+    """Adapts a page fetch response to the status_code/json() shape used here."""
 
     def __init__(self, response) -> None:
         self.status_code = response.status

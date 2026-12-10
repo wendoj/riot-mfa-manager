@@ -118,8 +118,8 @@ class AddRiotAccountDialog(QDialog):
 
         if not manager.available_adapters():
             self._show_status(
-                "Browser sign-in isn't set up on this computer. Install the "
-                "'browser' extra and run: python -m patchright install chromium",
+                "Riot sign-in needs Google Chrome, Microsoft Edge or Brave. "
+                "Install one of them, then open this again.",
                 "error",
             )
             self._start_btn.setEnabled(False)

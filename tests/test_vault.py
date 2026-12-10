@@ -213,3 +213,20 @@ def _make_backup(tmp_path, account_id, secret=SECRET):
     backup = tmp_path / f"backup-{account_id}.enc"
     v.export_encrypted(backup, "bpw")
     return backup
+
+
+def test_cached_rank_survives_reopen_and_writes_only_on_change(tmp_path, monkeypatch):
+    path = tmp_path / "vault.json"
+    vault = Vault.create(path, KEY)
+    vault.put_account(make_account())
+    assert vault.cached_rank("id-1") is None
+
+    assert vault.set_cached_rank("id-1", 12, "Gold 1 · 20 RR") is True
+    flushes = []
+    monkeypatch.setattr(vault, "_flush", lambda: flushes.append(1))
+    assert vault.set_cached_rank("id-1", 12, "Gold 1 · 20 RR") is False
+    assert flushes == []
+
+    reopened = Vault.open(path)
+    assert reopened.cached_rank("id-1") == (12, "Gold 1 · 20 RR")
+    assert reopened.set_cached_rank("missing", 3, "Iron 1") is False

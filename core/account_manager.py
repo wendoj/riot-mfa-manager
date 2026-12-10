@@ -155,6 +155,14 @@ class AccountManager:
         except Exception:
             return None
 
+    def cached_rank(self, account_id: str) -> tuple[int, str] | None:
+        """The last rank saved for the account as (tier, label), or None."""
+        return self._vault.cached_rank(account_id)
+
+    def save_rank(self, account_id: str, tier: int, label: str) -> bool:
+        """Save the account's rank if it changed. Call on the UI thread; True if saved."""
+        return self._vault.set_cached_rank(account_id, tier, label)
+
     def supports_qr(self, account_id: str) -> bool:
         """True when the account has a stored session that QR sign-in can use."""
         return self._runner is not None and self._vault.get_session(account_id) is not None

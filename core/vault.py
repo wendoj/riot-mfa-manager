@@ -198,6 +198,28 @@ class Vault:
         record["meta"]["issuer"] = issuer
         self._flush()
 
+    def cached_rank(self, account_id: str) -> tuple[int, str] | None:
+        """The last rank shown for the account as (tier, label), or None."""
+        record = self._find(account_id)
+        rank = (record or {}).get("rank")
+        if not isinstance(rank, dict):
+            return None
+        try:
+            return int(rank["tier"]), str(rank["label"])
+        except (KeyError, TypeError, ValueError):
+            return None
+
+    def set_cached_rank(self, account_id: str, tier: int, label: str) -> bool:
+        """Remember the account's rank. Writes only when it changed; True if it did."""
+        record = self._find(account_id)
+        if record is None:
+            return False
+        if self.cached_rank(account_id) == (int(tier), label):
+            return False
+        record["rank"] = {"tier": int(tier), "label": label}
+        self._flush()
+        return True
+
     def delete_account(self, account_id: str) -> None:
         """Remove an account's secret and session from the vault."""
         record = self._find(account_id)
